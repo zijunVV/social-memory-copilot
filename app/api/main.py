@@ -105,8 +105,27 @@ async def ready() -> ReadyResponse:
         ok = False
 
     s = get_settings()
+
+    # ---- 配置诊断：只暴露"形状"，绝不暴露值 ----
+    # 部署时最常见的两类错误是「连接串方言写错」和「密钥没配进来」，
+    # 光看 OperationalError/ArgumentError 根本分不清。这里给出足够定位的信息，
+    # 同时保证不泄露任何凭据：只报 scheme、主机名尾段、以及密钥是否存在。
+    raw = s.database_url or ""
+    scheme = raw.split("://", 1)[0] if "://" in raw else "(缺失)"
+    checks["database_url_scheme"] = scheme
+    checks["database_driver_ok"] = scheme.startswith("postgresql+")
+    host = ""
+    if "@" in raw and "://" in raw:
+        host = raw.rsplit("@", 1)[-1].split("/", 1)[0]
+        host = host.split(":")[0]
+    checks["database_host"] = host or "(未解析)"
+
     checks["llm_provider"] = s.llm_provider
     checks["llm_available"] = s.has_llm
+    checks["llm_key_configured"] = bool(
+        s.deepseek_api_key or s.openai_api_key or s.google_api_key
+    )
+    checks["admin_seed_enabled"] = bool(s.admin_token)
     checks["embedding_provider"] = s.embedding_provider
     checks["reranker"] = s.reranker
     return ReadyResponse(status="ready" if ok else "not_ready", checks=checks)
