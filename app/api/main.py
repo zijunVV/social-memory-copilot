@@ -193,7 +193,8 @@ async def post_message(
 
     payload = result.to_dict()
     return MessageResponse(session_id=sess.id, **{k: payload[k] for k in (
-        "reply", "mode", "trace", "retrieval", "citations", "pending_action", "state", "events"
+        "reply", "mode", "trace", "retrieval", "memory_access",
+        "citations", "pending_action", "state", "events"
     )})
 
 

@@ -132,3 +132,60 @@ class TestTraceCompleteness:
     async def test_trace_records_tool_calls(self, db, user_a, seeded):
         r = await Orchestrator(db).handle_turn(user_a, "s1", "提醒我下周跟进 Lina", state={})
         assert any(c["tool"] == "create_reminder" for c in r.trace.tool_calls)
+
+
+class TestMemoryAccessReporting:
+    """记忆来源的如实上报。
+
+    起因是一个线上观察：问「我的记忆里关于 Lina 有什么」时，UI 显示
+    「未触发检索」，但回复里引用了 20 条记忆。原因是 gate 判为 meta 意图
+    不跑混合检索，而 Agent 自己调了 get_person_context —— 行为是对的，
+    但只报 gate 的结论会让人以为记忆没被读过，且引用面板是空的（点不到）。
+    """
+
+    async def test_person_context_tool_records_citations(self, db, user_a, seeded):
+        from app.observability.metrics import TurnTrace
+        from app.tools.deps import ToolDeps
+        from app.tools.toolset import build_tools
+
+        deps = ToolDeps(session=db, user_id=user_a, session_id="s", trace=TurnTrace("t", "s", "u"))
+        tools = {f.__name__: f for f in build_tools(deps)}
+        res = await tools["get_person_context"](person_name="Lina Tan")
+        assert res["status"] == "ok" and res["memory_count"] > 0
+        assert res["citations"], "get_person_context 必须返回可溯源的引用标记"
+        assert deps.trace.selected_memory_ids, "必须登记到 trace，否则 UI 引用面板是空的"
+        assert deps.last_memories, "必须登记到本轮上下文，否则 draft_message 会误报未检索"
+        assert deps.trace.memory_source == "tool:get_person_context"
+
+    async def test_person_context_marks_untrusted(self, db, user_a, seeded):
+        from app.observability.metrics import TurnTrace
+        from app.tools.deps import ToolDeps
+        from app.tools.toolset import build_tools
+
+        deps = ToolDeps(session=db, user_id=user_a, session_id="s", trace=TurnTrace("t", "s", "u"))
+        tools = {f.__name__: f for f in build_tools(deps)}
+        assert "不可信" in (await tools["get_person_context"](person_name="Lina Tan"))["note"]
+
+    async def test_memory_access_separates_pipeline_from_tool(self, db, user_a, seeded):
+        """gate 未触发预检索时，若工具读了记忆，memory_access 必须如实反映。"""
+        from app.memory.schemas import RetrievalDecision
+        from app.observability.metrics import TurnTrace
+        from app.memory.schemas import RetrievedMemory
+        from app.services.orchestrator import TurnResult
+
+        r = TurnResult(
+            reply="x", trace=TurnTrace("t", "s", "u"),
+            decision=RetrievalDecision(should_retrieve=False, reason="meta"),
+            memory_context=None,
+            tool_memories=[RetrievedMemory(memory_id="m1", content="c", memory_type="event")],
+        )
+        d = r.to_dict()
+        assert d["retrieval"]["should_retrieve"] is False
+        assert d["memory_access"]["total"] == 1
+        assert d["memory_access"]["via_tool"] == 1
+        assert d["memory_access"]["via_pipeline"] == 0
+        assert len(d["citations"]) == 1, "工具读到的记忆也必须出现在引用面板里"
+
+    async def test_no_memory_access_reported_when_truly_none(self, db, user_a, seeded):
+        r = await Orchestrator(db).handle_turn(user_a, "s-greet", "你好", state={})
+        assert r.to_dict()["memory_access"]["total"] == 0

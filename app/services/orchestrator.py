@@ -51,6 +51,41 @@ class TurnResult:
     state: dict[str, Any] = field(default_factory=dict)
     mode: str = "adk_agent"
     events: list[dict[str, Any]] = field(default_factory=list)
+    #: Agent 通过工具（search_memory / get_person_context）读到的记忆。
+    #: 与 gate 触发的 memory_context 是两条独立路径，引用面板必须两者都显示，
+    #: 否则回复里的 [mem:xxxx] 会指向一个空面板 —— 溯源等于没做。
+    tool_memories: list[Any] = field(default_factory=list)
+
+    def _all_citations(self) -> list[Any]:
+        """合并两条记忆来源并去重，保持 pipeline 结果在前。"""
+        out, seen = [], set()
+        for m in (self.memory_context.memories if self.memory_context else []):
+            out.append(m); seen.add(m.memory_id)
+        for m in self.tool_memories:
+            if m.memory_id not in seen:
+                m.adjustments.setdefault("_source", "tool")
+                out.append(m); seen.add(m.memory_id)
+        return out
+
+    def _memory_access(self) -> dict[str, Any]:
+        """本轮到底有没有读记忆、怎么读的。
+
+        `retrieval.should_retrieve` 只说明 **gate 有没有触发预检索**，
+        它为 false 时 Agent 仍可能主动调工具去读记忆（例如问"关于某人有什么"
+        走的是按 person 点查而不是语义检索）。把两者分开报，
+        避免 UI 上出现"未触发检索"却引用了 20 条记忆这种自相矛盾的显示。
+        """
+        pipeline_n = len(self.memory_context.memories) if self.memory_context else 0
+        tool_n = len([m for m in self.tool_memories
+                      if m.memory_id not in {x.memory_id for x in
+                                             (self.memory_context.memories if self.memory_context else [])}])
+        total = pipeline_n + tool_n
+        return {
+            "total": total,
+            "via_pipeline": pipeline_n,
+            "via_tool": tool_n,
+            "source": self.trace.memory_source or ("pipeline" if pipeline_n else None),
+        }
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -65,6 +100,7 @@ class TurnResult:
                 "person_filter": self.decision.person_filter,
                 "memory_types": list(self.decision.memory_types),
             },
+            "memory_access": self._memory_access(),
             "citations": [
                 {
                     "memory_id": m.memory_id, "citation": m.citation(), "content": m.content,
@@ -72,8 +108,9 @@ class TurnResult:
                     "lexical_rank": m.lexical_rank, "vector_rank": m.vector_rank,
                     "fusion_score": m.fusion_score, "rerank_score": m.rerank_score,
                     "final_score": m.final_score, "adjustments": m.adjustments,
+                    "source": m.adjustments.get("_source", "pipeline"),
                 }
-                for m in (self.memory_context.memories if self.memory_context else [])
+                for m in self._all_citations()
             ],
             "pending_action": self.pending_action,
             "state": self.state,
@@ -222,6 +259,7 @@ class Orchestrator:
             reply="\n".join(p for p in reply_parts if p.strip()) or "(模型没有产生文本回复)",
             trace=trace, decision=decision, memory_context=mem_ctx,
             pending_action=pending, state=state, mode="adk_agent", events=events,
+            tool_memories=list(deps.last_memories),
         )
 
     # ------------------------------------------------------------------ 离线路径
@@ -305,6 +343,7 @@ class Orchestrator:
         return TurnResult(
             reply="\n".join(lines), trace=trace, decision=decision, memory_context=mem_ctx,
             pending_action=pending, state=state, mode="offline_rule",
+            tool_memories=list(deps.last_memories),
         )
 
     # ------------------------------------------------------------------ HITL 续跑

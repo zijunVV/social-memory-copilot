@@ -33,6 +33,8 @@ class TurnTrace:
     rerank_count: int = 0
     reranker_used: str | None = None
     selected_memory_ids: list[str] = field(default_factory=list)
+    #: 本轮记忆从哪来：pipeline（gate 触发的混合检索）/ tool:xxx（Agent 主动调工具）/ None
+    memory_source: str | None = None
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     token_usage: dict[str, int] | None = None
     error_category: str | None = None
@@ -56,6 +58,7 @@ class TurnTrace:
             },
             "reranker_used": self.reranker_used,
             "selected_memory_ids": self.selected_memory_ids,
+            "memory_source": self.memory_source,
             "tool_calls": self.tool_calls,
             "token_usage": self.token_usage,
             "error_category": self.error_category,

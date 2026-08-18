@@ -29,6 +29,7 @@ class MessageResponse(BaseModel):
     session_id: str
     trace: dict[str, Any]
     retrieval: dict[str, Any]
+    memory_access: dict[str, Any] = Field(default_factory=dict)
     citations: list[dict[str, Any]]
     pending_action: dict[str, Any] | None = None
     state: dict[str, Any] = Field(default_factory=dict)

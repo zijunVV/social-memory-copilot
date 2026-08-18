@@ -128,7 +128,17 @@ async function send(e){
 
   const rt = j.retrieval || {};
   let html = esc(j.reply);
-  let chips = `<span class="chip ${rt.should_retrieve?'on':'off'}">${rt.should_retrieve?'✓ 触发检索':'✗ 未触发检索'}</span>`;
+  const ma = j.memory_access || {};
+  // 两条独立路径必须分开显示：gate 的预检索 vs Agent 主动调工具读记忆。
+  // 合成一个「是否检索」会出现「未触发检索」却引用了 20 条记忆的自相矛盾。
+  let chips = `<span class="chip ${rt.should_retrieve?'on':'off'}">${rt.should_retrieve?'✓ 预检索':'✗ 未预检索'}</span>`;
+  if(ma.total > 0){
+    const via = ma.via_tool && !ma.via_pipeline ? `工具·${esc((ma.source||'').replace('tool:',''))}`
+              : ma.via_tool ? `混合${ma.via_pipeline}+工具${ma.via_tool}` : '混合检索';
+    chips += `<span class="chip on">📚 读取记忆 ${ma.total} 条（${via}）</span>`;
+  } else {
+    chips += `<span class="chip off">📚 未读取记忆</span>`;
+  }
   chips += `<span class="chip">决策: ${esc(rt.decided_by||'-')}</span>`;
   chips += `<span class="chip">模式: ${esc(j.mode)}</span>`;
   const lat = (j.trace&&j.trace.latencies_ms)||{};
@@ -141,8 +151,12 @@ async function send(e){
   if(j.citations && j.citations.length){
     html += `<div style="margin-top:8px"><b style="font-size:12px">引用记忆 (${j.citations.length})</b>`;
     j.citations.forEach(c=>{
+      const scored = c.lexical_rank!=null || c.vector_rank!=null;
+      const detail = scored
+        ? `BM25名次 ${c.lexical_rank??'—'} · 向量名次 ${c.vector_rank??'—'} · RRF ${(c.fusion_score??0).toFixed(5)} · rerank ${c.rerank_score??'—'} · 终分 ${(c.final_score??0).toFixed(3)}`
+        : `按联系人点查（未经排序，故无名次分数）`;
       html += `<div class="cite"><span class="id">${esc(c.citation)}</span> ${esc(c.content)}
-        <div class="sc">${esc(c.person_name||'无归属')} · ${esc(c.memory_type)} · BM25名次 ${c.lexical_rank??'—'} · 向量名次 ${c.vector_rank??'—'} · RRF ${(c.fusion_score??0).toFixed(5)} · rerank ${c.rerank_score??'—'} · 终分 ${(c.final_score??0).toFixed(3)}</div></div>`;
+        <div class="sc">${esc(c.person_name||'无归属')} · ${esc(c.memory_type)} · ${detail}</div></div>`;
     });
     html += `</div>`;
   }
