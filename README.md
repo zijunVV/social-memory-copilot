@@ -2,13 +2,15 @@
 
 一个带长期记忆的个人社交助手。它会在需要时检索联系人偏好、历史事件和承诺，帮助用户找回上下文、起草消息或创建跟进提醒。Agent 发起的写入、删除和提醒操作都会先征求用户确认。
 
+[在线体验](https://social-memory-copilot.vercel.app) · [GitHub](https://github.com/zijunVV/social-memory-copilot)
+
 这个项目主要想回答三个问题：
 
 - Agent 如何在多轮对话和跨会话场景里管理短期状态与长期记忆？
 - BM25 和向量检索如何组合，既保留姓名、术语等精确匹配，又覆盖跨语言和同义表达？
 - 如何把确认机制、用户隔离和失败降级落实在代码里，而不只依赖 prompt？
 
-> 当前阶段：可本地运行的 MVP。仓库使用合成联系人和合成记忆进行测试与评测，未接入真实用户数据。评测结果用于比较本项目内部方案，不代表生产环境表现。
+> 当前阶段：MVP 已部署至 Vercel。在线演示和评测都使用合成联系人与合成记忆，没有接入真实用户数据。评测结果用于比较本项目内部方案，不代表生产环境表现。
 
 ## 项目概览
 
@@ -267,14 +269,16 @@ make check             # 检查疑似硬编码密钥
 
 ## 部署
 
-仓库包含 Docker、Render 和 Supabase 的部署配置，步骤见 [`docs/deploy.md`](docs/deploy.md)。部署链路使用独立 schema，避免和同一 Supabase 实例中的其他项目共用业务表。
+当前版本部署在 Vercel，数据存储使用独立的 Supabase 项目，模型由 DeepSeek 提供。在线地址：<https://social-memory-copilot.vercel.app>。
+
+Vercel 部署步骤和环境变量说明见 [`docs/deploy-vercel.md`](docs/deploy-vercel.md)。仓库也保留 Docker / Render 配置，方便迁移到常驻容器服务。
 
 ```bash
 make docker-build
 make freeze-prod
 ```
 
-本地 embedding 模型会在镜像构建阶段下载，运行时使用离线缓存。Render 免费实例可能休眠，第一次访问会有较明显的冷启动。
+Vercel 版本使用适合 Serverless 体积和启动时间的配置，因此线上检索指标不应直接等同于本地完整模型的离线结果。部署文档保留了两套配置的差异。
 
 ## 已知限制
 
@@ -292,6 +296,7 @@ make freeze-prod
 
 - [`docs/implementation-plan.md`](docs/implementation-plan.md)：架构、选型与实现记录
 - [`docs/adk-api-notes.md`](docs/adk-api-notes.md)：ADK 2.7.1 接口核对
+- [`docs/deploy-vercel.md`](docs/deploy-vercel.md)：当前 Vercel 部署步骤
 - [`docs/deploy.md`](docs/deploy.md)：Render + Supabase 部署步骤
 - [`reports/evaluation-latest.md`](reports/evaluation-latest.md)：最新评测报告
 
