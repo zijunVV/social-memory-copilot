@@ -74,7 +74,13 @@ class SentenceTransformerEmbedder:
 
         s = get_settings()
         self.model_name = model_name or s.embedding_model
-        self._model = SentenceTransformer(self.model_name)
+        # 优先只用本地缓存加载：模型一旦下载过就不该再依赖网络。
+        # 不这么做的话，HF Hub 不可达时 sentence-transformers 会对每个配置文件
+        # 做 HEAD 请求并重试 5 次，导致启动挂几分钟——而权重明明就在本地。
+        try:
+            self._model = SentenceTransformer(self.model_name, local_files_only=True)
+        except Exception:
+            self._model = SentenceTransformer(self.model_name)
         self.dim = int(getattr(self._model, "get_embedding_dimension", self._model.get_sentence_embedding_dimension)())
         if self.dim != s.embedding_dim:
             raise ValueError(

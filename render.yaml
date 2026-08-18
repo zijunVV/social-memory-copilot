@@ -1,0 +1,41 @@
+# Render Blueprint —— 在 Render 控制台选 "New > Blueprint" 并指向本仓库即可。
+# 密钥全部标 sync:false，需要你在 Render 面板里手工填，不会进版本库。
+services:
+  - type: web
+    name: social-memory-copilot
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free            # 免费层会休眠，冷启动约 30-60 秒
+    region: singapore     # 离国内最近；数据库在 us-west-2，跨区有延迟
+    healthCheckPath: /health
+    autoDeploy: false     # 避免每次 push 都触发构建
+    envVars:
+      # ---- 必填：由你在 Render 面板填写 ----
+      - key: DATABASE_URL
+        sync: false       # Supabase 连接串（含密码），务必带 ?options=-csearch_path%3Dsmc
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: USER_ID_HASH_SALT
+        generateValue: true
+
+      # ---- 模型 ----
+      - key: LLM_PROVIDER
+        value: litellm
+      - key: LITELLM_MODEL
+        value: deepseek/deepseek-chat
+      - key: EMBEDDING_PROVIDER
+        value: sentence_transformers
+      - key: EMBEDDING_DIM
+        value: "384"
+      - key: RERANKER
+        value: heuristic
+
+      # ---- 运行 ----
+      - key: LOG_FORMAT
+        value: json
+      - key: LOG_LEVEL
+        value: INFO
+      - key: WEB_CONCURRENCY
+        value: "1"        # 免费层内存有限，单 worker（模型常驻约 500MB）
+      - key: SEED_ON_START
+        value: "false"    # 首次部署设 true 灌演示数据，之后改回 false

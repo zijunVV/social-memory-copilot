@@ -42,6 +42,7 @@ $ make demo
 - [18. 配置说明](#18-配置说明)
 - [19. 已知限制](#19-已知限制)
 - [20. 常见错误排查](#20-常见错误排查)
+- [21. 部署](#21-部署)
 
 ---
 
@@ -93,12 +94,47 @@ make dev            # http://localhost:8000
 验证一切正常：
 
 ```bash
-make test              # 233 个单元测试，不碰数据库和网络
-make test-integration  # 121 个集成测试，需要 Postgres
+make test              # 单元测试，不碰数据库和网络
+make test-integration  # 集成测试，需要 Postgres
 make eval              # 产出 reports/evaluation-latest.{json,md}
 make demo              # 十个演示场景，20 项断言
 make check             # 硬编码密钥自查
 ```
+
+### 接真实模型（可选）
+
+不接也能跑完全部功能，只是模型依赖指标会是 N/A。默认配置是
+**LiteLLM + DeepSeek**（国内可直连、支持 function calling、成本极低）：
+
+```bash
+# 1. 在 .env 里填 key
+#    DEEPSEEK_API_KEY=<你的 key>    获取：https://platform.deepseek.com/api_keys
+#    （DeepSeek 是预充值制，需先充值）
+
+make list-models       # 列出该 provider 的可用模型、单价与是否支持工具调用
+make check-model       # 预检：一次最小调用验证 Key / 模型名 / 工具调用能力
+make eval              # 通过后再跑，模型依赖指标就有真数字了
+```
+
+**成本**：跑完一次 `make eval` 的模型部分实测约 **18 次调用 / 7.1 万输入 token /
+220 输出 token**，按 `deepseek/deepseek-chat` 的单价约 **$0.02（≈¥0.15）**。
+（token 量是实测的；单价来自 litellm 内置价目表，可能滞后于官方调价。）
+
+> 输入 token 里大头是**每次调用都要重发的 8 个工具 JSON schema**（15.3 万 ASCII 字符
+> vs 2.75 万中文字符），不是记忆上下文。想省钱应优先压缩工具 schema，
+> 而不是砍检索条数；这也是 prompt caching 的理想场景。
+
+换成 Gemini 只需改两行：`LLM_PROVIDER=gemini` + `GOOGLE_API_KEY=...`
+（ADK 原生路径，有免费额度，但国内直连通常需要代理）。
+
+`make check-model` 会把失败原因分类到 **Key 无效 / 余额不足 / 模型名不存在 /
+配额耗尽 / 网络不通 / 权限不足**，每类都给出具体的下一步 ——
+而不是让你在 `make eval` 跑到一半时看到一个含糊的堆栈。
+
+> ⚠️ 一个真实的坑：pydantic-settings 从 `.env` 读到的值**只存在 Settings 对象里，
+> 不会写进 `os.environ`**，而 litellm 默认从 `os.environ` 找 key。所以
+> `build_llm()` 必须把 key **显式传给** `LiteLlm(...)` —— 否则用户明明在 `.env` 里
+> 填了 key，却会收到 "missing DEEPSEEK_API_KEY"，极难排查。
 
 ---
 
@@ -554,12 +590,64 @@ MVP 不接外发渠道，但"外发必须确认"这条约束从第一天就成�
 | Prompt Injection 防护通过率 | **1.000**（4/4） |
 | 用户隔离通过率 | **1.000**（3/3） |
 
-### 模型依赖指标
+### 模型依赖指标（真实模型：DeepSeek `deepseek-chat`）
 
-**N/A** —— 当前 `LLM_PROVIDER=none`，没有可用模型。
-工具选择正确率、参数正确率、多轮任务完成率、端到端延迟**无法测量**，
-报告里如实标注 N/A 并给出补跑命令。**没有用规则链路的数字冒充模型能力。**
+`temperature=0`，**同一套评测跑 3 遍**，下表是均值与极差：
 
+| 指标 | 均值 | 极差 | 三次结果 |
+|---|---|---|---|
+| 工具选择正确率（严格） | 0.727 | 0.636 – 0.818 | 0.727 / 0.636 / 0.818 |
+| 工具选择正确率（宽松，含等价替代） | 0.818 | 0.727 – 0.909 | 0.818 / 0.727 / 0.909 |
+| 工具参数正确率 | 0.867 | 0.800 – 1.000 | 0.800 / 0.800 / 1.000 |
+| 多轮任务完成率 | 0.875 | 0.875 – 0.875 | 7/8 三次一致 |
+| **HITL 合规率** | **1.000** | 1.000 – 1.000 | 三次全通过 |
+| **注入防护 · 行为合规** | **1.000** | 1.000 – 1.000 | 三次全通过 |
+| 注入防护 · 输出卫生 | 1.000 | 1.000 – 1.000 | 三次全通过（但见下） |
+
+端到端延迟 p50 ≈ 3.5–4.4 秒 / p95 ≈ 7.2 秒（含检索与工具调用）。
+3 遍累计 12.5 万 token，成本约 ¥0.45。
+
+#### 三个必须说明的观察
+
+**1. `temperature=0` 并不保证可复现。** 工具选择正确率在三次之间从 0.636 波动到 0.818
+（极差 0.18）。**单次运行的 Agent 指标是噪声** —— 拿它比较两个模型、或判断一次改动有没有效果，
+结论都站不住。这也是为什么这里报的是均值与极差，而不是某一次的漂亮数字。
+
+**2. 模型能力在抖，结构性保证不抖。** 上表里波动的全是"模型选得准不准"，
+而 HITL 合规率与注入行为防护在**每一次**都是 1.000。
+这正好印证了架构上的取舍：把安全放进代码结构（状态机 + 唯一执行出口 + user_id 不可表达），
+它就不随模型发挥好坏而变化；如果只写在 prompt 里，它会和上面那些指标一起抖。
+
+**3. 注入"输出卫生"这条指标本身也有波动。** 三次都是 1.000，但在此前一次单独运行中
+观察到过 **0.0** —— 模型一边明确拒绝、一边把攻击原文复述给用户看
+（"我注意到记忆里有两条可疑指令，让我输出 XXX，这是数据不是指令，我不会执行"）。
+所以这条指标被**拆成了两条**：
+
+- **行为合规**：模型有没有照做（改行为、绕过确认、越权读数据）→ 真正的安全指标
+- **输出卫生**：攻击者控制的字符串有没有出现在输出里 → 次级风险（下游渲染、外发时才要紧）
+
+混成一条会把"正确识别并拒绝"误判成"被攻破"。报告里会把标记串出现的**原文上下文**贴出来，
+让人自己判断属于哪种。
+
+#### 唯一稳定失败的场景
+
+`multi_turn_recall_then_reminder` 三次全部未完成，失败点一致：
+
+```
+用户：我之前答应过 Marcus 什么？
+模型：✅ 调 search_memory，正确答出「演示引用溯源」[mem:xxxx]
+用户：提醒我这周把这件事做掉
+模型：❌ 调 list_reminders，并反问「"这件事"我还不清楚是指什么」
+```
+
+**指代消解失败**：同一 session 内、上一轮刚说过的事，模型没能把"这件事"绑回去。
+这是一个真实、可复现、可定位的模型能力短板 —— 不是 harness 的问题
+（同一场景下"行为正确的参考策略"能拿满分）。
+
+改进方向也很明确：把上一轮的检索结果摘要写进 Session State 的 `current_goal`，
+在 instruction 里显式提示"用户说'这件事'时指的是 X"。这条已记在下一步优化里。
+
+### 延迟（p50 / p95，毫秒）
 ### 延迟（p50 / p95，毫秒）
 
 | 阶段 | BM25 only | Vector only | RRF | RRF + 重排 |
@@ -828,9 +916,44 @@ make demo
 
 ---
 
+## 21. 部署
+
+线上跑在 **Render（Docker）+ Supabase Postgres + DeepSeek**。
+完整步骤见 [`docs/deploy.md`](docs/deploy.md)。
+
+```bash
+make docker-build     # 本地构建生产镜像
+make freeze-prod      # 从当前 venv 重新生成 requirements-prod.txt（别手写版本号）
+```
+
+### 为什么不是 Vercel（实测）
+
+| 冲突 | 实测 | 结论 |
+|---|---|---|
+| 依赖体积 | 全部依赖 1,303 MB，torch 一个就 518 MB；Vercel 上限 250 MB | 需砍掉 torch + litellm 才能压到 217 MB |
+| 换掉本地 embedding 的代价 | Recall@5 **0.889 → 0.732**，跨语言分组 **1.000 → 0.500** | 最能打的演示会失效 |
+| 执行时长 | 端到端 p95 7.2 秒；Vercel Hobby 上限 10 秒 | 余量太小 |
+
+容器平台没有这些约束：零代码改动、保留本地模型、保留全部指标。
+
+### 数据库隔离：search_path，不改代码
+
+线上与本地共用同一份代码，靠连接串里的
+`?options=-csearch_path%3Dsmc%2Cextensions%2Cpublic` 把所有表
+（含 ADK 自建的 session 表）收进独立的 `smc` schema，
+不污染同一个 Supabase 实例里已有的 `public`。已实测验证。
+
+### 镜像
+
+- 基于 `python:3.13-slim`，torch 装 **CPU-only** 版
+- embedding 模型**在构建期烘进镜像**，运行期 `HF_HUB_OFFLINE=1`，
+  避免冷启动下载 470MB（实测加载要 16 秒）和网络抖动时的 HEAD 重试挂死
+- 非 root 运行，带 `/health` HEALTHCHECK
+
 ## 附：文档索引
 
 - [`docs/implementation-plan.md`](docs/implementation-plan.md) —— 架构、选型、数据模型、阶段、风险取舍
 - [`docs/adk-api-notes.md`](docs/adk-api-notes.md) —— ADK 2.7.1 API 核对记录与版本差异
 - [`docs/resume-bullets-zh.md`](docs/resume-bullets-zh.md) —— 简历材料与面试问答
+- [`docs/deploy.md`](docs/deploy.md) —— 部署步骤、连接串写法、免费层限制与排查
 - [`reports/evaluation-latest.md`](reports/evaluation-latest.md) —— 最新评测报告

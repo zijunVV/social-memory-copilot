@@ -2,7 +2,7 @@ PY := .venv/bin/python
 PIP := .venv/bin/pip
 UVICORN := .venv/bin/uvicorn
 
-.PHONY: help venv install db-up db-down migrate downgrade seed dev test test-unit test-integration test-model eval fmt clean check
+.PHONY: help venv install db-up db-down migrate downgrade seed dev test test-unit test-integration test-model eval fmt clean check check-model list-models demo freeze-prod docker-build docker-run
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "\033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -51,6 +51,29 @@ test-model: ## 模型测试：仅在配置了真实 API Key 时运行
 
 test-all: ## 全部测试
 	$(PY) -m pytest tests -q
+
+freeze-prod: ## 从当前 venv 重新生成 requirements-prod.txt（不要手写版本号）
+	$(PY) -c "from importlib.metadata import version; \
+	pkgs=[('google-adk[db]','google-adk'),('fastapi','fastapi'),('uvicorn[standard]','uvicorn'),\
+	('pydantic','pydantic'),('pydantic-settings','pydantic-settings'),('SQLAlchemy','SQLAlchemy'),\
+	('alembic','alembic'),('psycopg[binary]','psycopg'),('pgvector','pgvector'),('greenlet','greenlet'),\
+	('structlog','structlog'),('jieba','jieba'),('python-dotenv','python-dotenv'),('httpx','httpx'),\
+	('litellm','litellm'),('sentence-transformers','sentence-transformers')]; \
+	print('# 生产镜像依赖。版本取自本地已验证可用的 venv。重新生成：make freeze-prod'); \
+	[print(f'{s}=={version(d)}') for s,d in pkgs]" > requirements-prod.txt
+	@echo "已更新 requirements-prod.txt"
+
+docker-build: ## 本地构建生产镜像
+	docker build -t smc:local .
+
+docker-run: ## 本地跑生产镜像（需要 DATABASE_URL）
+	docker run --rm -p 8000:8000 --env-file .env -e DATABASE_URL="$${DATABASE_URL}" smc:local
+
+check-model: ## 模型连通性预检（最小 token 消耗，先跑这个再跑 eval）
+	$(PY) -m scripts.check_model
+
+list-models: ## 列出当前 API Key 可用的模型
+	$(PY) -m scripts.list_models
 
 eval: ## 离线评测，产出 reports/evaluation-latest.{json,md}
 	$(PY) -m app.evaluation.run_eval

@@ -1,0 +1,18 @@
+# 生产镜像依赖。版本**取自本地已验证可用的 venv**，不是手写猜的。
+# 重新生成：见 Makefile 的 freeze-prod 目标
+google-adk[db]==2.7.1
+fastapi==0.141.1
+uvicorn[standard]==0.52.3
+pydantic==2.13.4
+pydantic-settings==2.15.0
+SQLAlchemy==2.0.52
+alembic==1.19.1
+psycopg[binary]==3.3.4
+pgvector==0.5.0
+greenlet==3.5.5
+structlog==26.1.0
+jieba==0.42.1
+python-dotenv==1.2.3
+httpx==0.28.1
+litellm==1.97.0
+sentence-transformers==5.7.0

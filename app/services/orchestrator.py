@@ -99,6 +99,7 @@ class Orchestrator:
         *,
         state: dict[str, Any] | None = None,
         model_override=None,
+        temperature: float | None = None,
     ) -> TurnResult:
         trace_id = set_trace_id(new_trace_id())
         trace = TurnTrace(
@@ -153,7 +154,8 @@ class Orchestrator:
             result = await self._offline_turn(user_text, decision, mem_ctx, deps, tools, state, trace)
         else:
             result = await self._adk_turn(
-                model, user_text, decision, mem_ctx, deps, tools, state, trace, user_id, session_id
+                model, user_text, decision, mem_ctx, deps, tools, state, trace,
+                user_id, session_id, temperature,
             )
 
         trace.latencies_ms["total_ms"] = round((time.perf_counter() - t_total) * 1000, 2)
@@ -163,13 +165,15 @@ class Orchestrator:
     # ------------------------------------------------------------------ ADK 路径
 
     async def _adk_turn(
-        self, model, user_text, decision, mem_ctx, deps, tools, state, trace, user_id, session_id
+        self, model, user_text, decision, mem_ctx, deps, tools, state, trace,
+        user_id, session_id, temperature=None,
     ) -> TurnResult:
         from google.adk.runners import Runner
         from google.adk.sessions import InMemorySessionService
 
         memory_block = render_context(mem_ctx) if decision.should_retrieve else None
-        agent = build_agent(model, tools, memory_block, self._state_summary(state))
+        agent = build_agent(model, tools, memory_block, self._state_summary(state),
+                            temperature=temperature)
 
         session_service = self.adk_sessions or InMemorySessionService()
         runner = Runner(app_name=self.app_name, agent=agent, session_service=session_service)

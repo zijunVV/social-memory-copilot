@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -33,8 +33,16 @@ class Settings(BaseSettings):
     # ---------- 模型 ----------
     llm_provider: LlmProvider = "none"
     llm_model: str = "gemini-2.5-flash"
-    litellm_model: str = "openai/gpt-4o-mini"
+    litellm_model: str = "deepseek/deepseek-chat"
     google_api_key: str | None = None
+    #: LiteLLM 各家的 Key。pydantic-settings 只填充这些字段，**不会**写进 os.environ，
+    #: 所以 build_llm() 必须显式把 key 传给 LiteLlm —— 否则 litellm 在
+    #: os.environ 里找不到 key，会报一个和配置无关的误导性错误。
+    deepseek_api_key: str | None = None
+    openai_api_key: str | None = None
+    anthropic_api_key: str | None = None
+    dashscope_api_key: str | None = None
+    moonshot_api_key: str | None = None
 
     embedding_provider: EmbeddingProvider = "hashing"
     embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
@@ -78,13 +86,45 @@ class Settings(BaseSettings):
     # ---------- 测试 ----------
     test_database_url: str | None = Field(default=None)
 
+    #: LiteLLM 模型名前缀 -> 该 provider 需要的 Key 字段名
+    LITELLM_KEY_FIELDS: ClassVar[dict[str, str]] = {
+        "deepseek": "deepseek_api_key",
+        "openai": "openai_api_key",
+        "anthropic": "anthropic_api_key",
+        "dashscope": "dashscope_api_key",
+        "qwen": "dashscope_api_key",
+        "moonshot": "moonshot_api_key",
+    }
+
+    @property
+    def litellm_provider(self) -> str:
+        """从 `deepseek/deepseek-chat` 里取出 `deepseek`。"""
+        return self.litellm_model.split("/", 1)[0] if "/" in self.litellm_model else ""
+
+    @property
+    def litellm_api_key(self) -> str | None:
+        """按模型前缀取出对应的 Key。本地端点（ollama）不需要 Key。"""
+        field = self.LITELLM_KEY_FIELDS.get(self.litellm_provider)
+        return getattr(self, field, None) if field else None
+
+    @property
+    def litellm_key_env_name(self) -> str:
+        """给报错信息用：告诉用户该在 .env 里填哪个变量名。"""
+        field = self.LITELLM_KEY_FIELDS.get(self.litellm_provider)
+        return field.upper() if field else f"{self.litellm_provider.upper()}_API_KEY"
+
     @property
     def has_llm(self) -> bool:
         if self.llm_provider == "none":
             return False
         if self.llm_provider == "gemini":
             return bool(self.google_api_key)
-        return True
+        if self.llm_provider == "litellm":
+            # 本地端点无需 Key；其余必须有 Key，否则视为不可用
+            if self.litellm_provider in ("ollama", "ollama_chat", "hosted_vllm", "openai_like"):
+                return True
+            return bool(self.litellm_api_key)
+        return False
 
     @property
     def sync_database_url(self) -> str:

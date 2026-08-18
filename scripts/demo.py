@@ -9,7 +9,15 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
+
+# 演示脚本**强制走离线确定性链路**，理由有三条：
+#   1. 它验证的是**系统能力**（检索/引用/HITL/隔离/降级），不是模型文笔；
+#   2. 必须可重复、可断言 —— 真实模型每次措辞都不同，断言会随机红；
+#   3. 必须零成本 —— 任何人 clone 下来都该能跑，不该要求先充值。
+# 模型好坏由 `make eval` 单独评测（那里报的是均值与极差）。
+os.environ["LLM_PROVIDER"] = "none"
 
 from app.db.session import dispose_engine, session_scope
 from app.memory.actions import ActionRepository, ReminderRepository
@@ -75,6 +83,8 @@ async def main() -> int:
     async with session_scope() as s:
         await _reset_demo_state(s)
         print("（已清理上一次演示遗留的未决动作与提醒，保证可重复执行）")
+        print("（本脚本固定走离线确定性链路，不调用任何付费模型；"
+              "模型能力由 make eval 单独评测）")
         orc = Orchestrator(s)
         pipe = HybridRetrievalPipeline(s)
 
