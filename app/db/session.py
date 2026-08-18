@@ -18,9 +18,15 @@ _sessionmaker: async_sessionmaker[AsyncSession] | None = None
 def get_engine() -> AsyncEngine:
     global _engine
     if _engine is None:
-        _engine = create_async_engine(
-            get_settings().database_url, pool_pre_ping=True, future=True
-        )
+        s = get_settings()
+        kwargs: dict = {"pool_pre_ping": True, "future": True}
+        if s.db_pool_mode == "serverless":
+            # serverless 实例朝生暮死，进程内连接池没有复用价值，
+            # 反而会把 Supabase 的连接数占满。NullPool = 用完即还。
+            from sqlalchemy.pool import NullPool
+
+            kwargs = {"poolclass": NullPool, "future": True}
+        _engine = create_async_engine(s.database_url, **kwargs)
     return _engine
 
 

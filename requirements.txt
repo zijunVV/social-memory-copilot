@@ -1,0 +1,20 @@
+# Vercel Serverless 依赖（函数解压上限 250MB）
+#
+# 刻意**不含**下列三个包，它们合计约 674MB，装了就超限：
+#   torch + sentence-transformers  → 改用 EMBEDDING_PROVIDER=hashing
+#   litellm                        → 改用 app/models/openai_compat.py（自研 httpx 客户端）
+#   jieba                          → 改用 TOKENIZER=regex（内置正则 bigram 分词）
+#
+# 实测体积：含以上三者 330MB+ / 当前组合 193MB。
+# 容器部署（无此限制）请用 requirements-prod.txt，那份保留完整能力。
+google-adk[db]==2.7.1
+fastapi==0.141.1
+pydantic==2.13.4
+pydantic-settings==2.15.0
+SQLAlchemy==2.0.52
+psycopg[binary]==3.3.4
+pgvector==0.5.0
+greenlet==3.5.5
+structlog==26.1.0
+httpx==0.28.1
+python-dotenv==1.2.3

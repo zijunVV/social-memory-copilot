@@ -8,7 +8,7 @@ from typing import ClassVar, Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-LlmProvider = Literal["none", "gemini", "litellm"]
+LlmProvider = Literal["none", "gemini", "litellm", "openai_compat"]
 EmbeddingProvider = Literal["hashing", "sentence_transformers", "gemini", "litellm"]
 RerankerKind = Literal["noop", "heuristic", "cross_encoder"]
 
@@ -29,11 +29,17 @@ class Settings(BaseSettings):
 
     # ---------- 数据库 ----------
     database_url: str = "postgresql+psycopg://smc:smc_local_dev_only@localhost:55432/smc"
+    #: serverless（Vercel）下每个实例生命周期极短，长连接池只会耗尽数据库连接数。
+    #: 设 serverless 时用 NullPool：每次请求开/关连接，交给 Supabase 的 pooler 兜。
+    db_pool_mode: Literal["standard", "serverless"] = "standard"
 
     # ---------- 模型 ----------
     llm_provider: LlmProvider = "none"
     llm_model: str = "gemini-2.5-flash"
     litellm_model: str = "deepseek/deepseek-chat"
+    #: openai_compat：不依赖 litellm 的轻量路径（Vercel 用它，省 113MB）
+    openai_base_url: str = "https://api.deepseek.com/v1"
+    openai_compat_model: str = "deepseek-chat"
     google_api_key: str | None = None
     #: LiteLLM 各家的 Key。pydantic-settings 只填充这些字段，**不会**写进 os.environ，
     #: 所以 build_llm() 必须显式把 key 传给 LiteLlm —— 否则 litellm 在
@@ -48,6 +54,10 @@ class Settings(BaseSettings):
     embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     #: pgvector 列宽。改动后必须重建迁移，否则写入会被数据库拒绝。
     embedding_dim: int = 384
+
+    #: auto = 有 jieba 就用 jieba，否则回退正则；也可强制指定。
+    #: Vercel 部署因体积上限装不下 jieba（43MB），强制 regex。
+    tokenizer: Literal["auto", "jieba", "regex"] = "auto"
 
     reranker: RerankerKind = "heuristic"
     cross_encoder_model: str = "BAAI/bge-reranker-base"
@@ -79,6 +89,10 @@ class Settings(BaseSettings):
     score_w_confidence: float = 0.05
     #: 查询里出现的人名与记忆的 person 精确匹配时的加分
     person_exact_match_boost: float = 0.15
+
+    #: 一次性 seed 端点的令牌。**留空则该端点直接 404**（默认关闭）。
+    #: 仅用于给新部署灌演示数据，只会写入两个 demo 用户。
+    admin_token: str | None = None
 
     # ---------- 记忆策略 ----------
     auto_confirm_explicit_memory: bool = False
@@ -119,6 +133,8 @@ class Settings(BaseSettings):
             return False
         if self.llm_provider == "gemini":
             return bool(self.google_api_key)
+        if self.llm_provider == "openai_compat":
+            return bool(self.deepseek_api_key or self.openai_api_key)
         if self.llm_provider == "litellm":
             # 本地端点无需 Key；其余必须有 Key，否则视为不可用
             if self.litellm_provider in ("ollama", "ollama_chat", "hosted_vllm", "openai_like"):

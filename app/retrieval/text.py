@@ -156,11 +156,29 @@ _default: Tokenizer | None = None
 
 
 def get_tokenizer() -> Tokenizer:
-    """默认分词器：有 jieba 用 jieba，否则回退到正则 bigram。"""
+    """按配置选分词器。
+
+    `TOKENIZER=auto`（默认）有 jieba 就用 jieba，没有则回退正则 bigram。
+    `TOKENIZER=regex` 强制用零依赖版本 —— Vercel 部署装不下 jieba（43MB 会顶破
+    250MB 的函数体积上限），所以线上走这条路，质量代价在 README 里有实测数字。
+    """
     global _default
     if _default is None:
-        try:
-            _default = JiebaTokenizer()
-        except ImportError:  # pragma: no cover
+        from app.config import get_settings
+
+        kind = get_settings().tokenizer
+        if kind == "regex":
             _default = RegexTokenizer()
+        else:
+            try:
+                _default = JiebaTokenizer()
+            except ImportError:
+                if kind == "jieba":
+                    raise
+                _default = RegexTokenizer()
     return _default
+
+
+def reset_tokenizer() -> None:
+    global _default
+    _default = None

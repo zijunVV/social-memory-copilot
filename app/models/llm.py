@@ -35,6 +35,16 @@ def build_llm() -> BaseLlm | str | None:
         from google.adk.models.google_llm import Gemini
 
         return Gemini(model=s.llm_model)
+    if s.llm_provider == "openai_compat":
+        key = s.deepseek_api_key or s.openai_api_key
+        if not key:
+            log.warning("llm_unavailable", provider="openai_compat",
+                        reason="DEEPSEEK_API_KEY / OPENAI_API_KEY 均未设置")
+            return None
+        from app.models.openai_compat import OpenAICompatLlm
+
+        return OpenAICompatLlm(model=s.openai_compat_model,
+                               base_url=s.openai_base_url, api_key=key)
     if s.llm_provider == "litellm":
         key = s.litellm_api_key
         needs_key = s.litellm_provider not in ("ollama", "ollama_chat", "hosted_vllm", "openai_like")

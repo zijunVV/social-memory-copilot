@@ -1,0 +1,23 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/index.py": {
+      "runtime": "@vercel/python@5.0.4",
+      "maxDuration": 60,
+      "memory": 1024
+    }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }],
+  "env": {
+    "EMBEDDING_PROVIDER": "hashing",
+    "EMBEDDING_DIM": "384",
+    "TOKENIZER": "regex",
+    "LLM_PROVIDER": "openai_compat",
+    "OPENAI_COMPAT_MODEL": "deepseek-chat",
+    "OPENAI_BASE_URL": "https://api.deepseek.com/v1",
+    "RERANKER": "heuristic",
+    "DB_POOL_MODE": "serverless",
+    "LOG_FORMAT": "json",
+    "LOG_LEVEL": "INFO"
+  }
+}

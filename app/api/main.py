@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, text
@@ -341,6 +341,47 @@ async def reject_action(
         action_id=action.id, status=action.status, action_type=action.action_type,
         result=action.result, error=action.error,
     )
+
+
+# --------------------------------------------------------------- 运维：一次性灌种子
+
+@app.post("/admin/seed", tags=["ops"], include_in_schema=False)
+async def admin_seed(x_admin_token: str | None = Header(default=None)) -> dict[str, Any]:
+    """给新部署灌入演示数据。**默认关闭**。
+
+    为什么需要它：serverless 上没有"启动脚本"可以跑 seed，而在本地生成 SQL 再灌
+    有个隐蔽的坑 —— 向量必须用**与线上完全相同**的 embedding 配置计算，
+    配置一旦不一致，写进去的向量和查询时算出的向量不在同一空间，
+    检索会**静默失效**（不报错，只是结果全错）。让线上应用自己算向量，从根上避免。
+
+    安全约束：
+    - `ADMIN_TOKEN` 未设置时返回 404，端点等于不存在
+    - 令牌用 `secrets.compare_digest` 比对，避免计时侧信道
+    - 只写 `demo-user-a` / `demo-user-b` 两个演示用户，碰不到真实用户数据
+    """
+    import secrets
+
+    settings = get_settings()
+    if not settings.admin_token:
+        raise HTTPException(404, "Not Found")
+    if not x_admin_token or not secrets.compare_digest(x_admin_token, settings.admin_token):
+        raise HTTPException(403, "令牌无效")
+
+    from app.seed.seed import run as seed_run
+
+    await seed_run()
+    from app.seed.synthetic import DEMO_USER, OTHER_USER
+
+    async with get_engine().connect() as conn:
+        counts = {}
+        for uid in (DEMO_USER, OTHER_USER):
+            counts[uid] = (await conn.execute(
+                text("SELECT count(*) FROM memories WHERE user_id = :u"), {"u": uid}
+            )).scalar_one()
+    log.info("admin_seed_done", counts=counts)
+    return {"status": "ok", "memory_counts": counts,
+            "embedding_provider": settings.embedding_provider,
+            "tokenizer": settings.tokenizer}
 
 
 # --------------------------------------------------------------- UI
