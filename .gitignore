@@ -6,5 +6,6 @@ __pycache__/
 .ruff_cache/
 *.egg-info/
 reports/*.local.*
+docs/resume-bullets-zh.md
 .DS_Store
 .vercel

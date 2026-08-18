@@ -144,3 +144,26 @@ Settings → Deployment Protection 里关掉。
 
 **改了环境变量但不生效**
 → Vercel 的环境变量在构建时注入，必须重新部署：`vercel deploy --prod --yes`。
+
+**`vercel.json` 里的 `env` 块运行时不生效（实际踩到）**
+→ 本项目最初把 `LLM_PROVIDER` 等九个配置写在 `vercel.json` 的 `env` 里，
+线上全部掉回默认值（`llm_provider` 显示 `none`）。
+**配置必须写成真正的项目环境变量**：
+
+```bash
+printf '%s' 'openai_compat' | vercel env add LLM_PROVIDER production
+```
+
+`vercel.json` 的 `env` 只当作构建期的兜底，不要依赖它。
+
+**环境变量存成了空串**
+→ `vercel env add` 的交互式粘贴很容易错过时机，存进去一个空值，
+而 `vercel env ls` 只显示 `Encrypted` 看不出来。用 stdin 喂值最稳：
+
+```bash
+printf '粘贴后回车: '; read -rs V; printf '%s' "$V" > /tmp/v.txt; unset V
+vercel env add 变量名 production < /tmp/v.txt && rm -f /tmp/v.txt
+```
+
+判断是否存空了：看 `/ready` 的 `database_url_scheme`（显示 `(缺失)` 即为空）
+和 `llm_key_configured`。

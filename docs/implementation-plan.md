@@ -126,7 +126,7 @@ turn_traces(id, trace_id, session_id, user_id_hash, intent, decision jsonb,
 | 8 | 合成数据 seed | `make seed` 可重复执行 |
 | 9 | 测试 + 评测 | `make test` / `make eval` 出真实数字 |
 | 10 | 全量验证 | 验收清单逐条核 |
-| 11 | README + 简历材料 | 只写跑出来的数字 |
+| 11 | README + 评测文档 | 只写跑出来的数字 |
 
 ### 执行结果（实测）
 
