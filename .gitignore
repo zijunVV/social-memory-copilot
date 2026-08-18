@@ -7,3 +7,4 @@ __pycache__/
 *.egg-info/
 reports/*.local.*
 .DS_Store
+.vercel
