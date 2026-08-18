@@ -90,3 +90,57 @@ class TestTurnTrace:
         with timed(sink, "x_ms"):
             pass
         assert sink["x_ms"] >= 0
+
+
+class TestModelErrorClassification:
+    """报错要给出**有效**的下一步。
+
+    起因：本地 DeepSeek 密钥失效时，界面回的是「可以再说一次吗？」——
+    重试一万次也不会好。建议一个必然无效的动作，比不给建议更糟。
+    """
+
+    from app.services.orchestrator import classify_model_error as _c
+
+    def test_auth_error_does_not_suggest_retry(self):
+        from app.services.orchestrator import classify_model_error
+
+        cat, msg = classify_model_error(
+            Exception('DeepseekException - Authentication Fails, Your api key is invalid'))
+        assert cat == "auth"
+        assert "重试也没用" in msg
+        assert "再试一次" not in msg
+
+    def test_quota_error_points_at_billing(self):
+        from app.services.orchestrator import classify_model_error
+
+        cat, msg = classify_model_error(Exception("insufficient balance"))
+        assert cat == "quota" and "充值" in msg
+
+    @pytest.mark.parametrize("text,expected", [
+        ("Rate limit exceeded (429)", "rate_limit"),
+        ("Request timed out", "timeout"),
+        ("Connection refused", "network"),
+    ])
+    def test_transient_errors_classified(self, text, expected):
+        from app.services.orchestrator import classify_model_error
+
+        assert classify_model_error(Exception(text))[0] == expected
+
+    def test_transient_errors_do_suggest_retry(self):
+        from app.services.orchestrator import classify_model_error
+
+        for t in ("Rate limit exceeded", "Request timed out"):
+            assert "再" in classify_model_error(Exception(t))[1]
+
+    def test_unknown_error_has_safe_fallback(self):
+        from app.services.orchestrator import classify_model_error
+
+        cat, msg = classify_model_error(ValueError("something odd"))
+        assert cat == "ValueError" and msg
+
+    def test_message_always_tells_user_what_to_do(self):
+        from app.services.orchestrator import classify_model_error
+
+        for e in [Exception("api key invalid"), Exception("quota"), Exception("429"),
+                  Exception("timeout"), Exception("connection"), ValueError("x")]:
+            assert len(classify_model_error(e)[1]) > 15

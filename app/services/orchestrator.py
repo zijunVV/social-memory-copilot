@@ -247,12 +247,13 @@ class Orchestrator:
                         "total": getattr(um, "total_token_count", 0) or 0,
                     }
         except Exception as exc:
-            trace.error_category = type(exc).__name__
-            log.warning("adk_run_failed", error=str(exc)[:300])
+            category, message = classify_model_error(exc)
+            trace.error_category = category
+            log.warning("adk_run_failed", category=category, error=str(exc)[:300])
             return TurnResult(
-                reply="抱歉，处理这轮对话时出错了。可以再说一次吗？",
-                trace=trace, decision=decision, memory_context=mem_ctx,
+                reply=message, trace=trace, decision=decision, memory_context=mem_ctx,
                 state=state, mode="adk_agent_error", events=events,
+                tool_memories=list(deps.last_memories),
             )
         trace.latencies_ms["model_ms"] = round((time.perf_counter() - t0) * 1000, 2)
 
@@ -468,6 +469,46 @@ class Orchestrator:
 
 
 # ---------------------------------------------------------------- 小工具
+
+#: 错误特征 → (归类, 给用户看的话)。
+#: 原则：**只在重试真的可能有用时才建议重试**。
+#: 之前统一回「可以再说一次吗？」，遇到密钥失效这类问题等于让用户白试一万次 ——
+#: 建议一个必然无效的动作，比不给建议更糟。
+_ERROR_RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
+    (("authentication", "api key", "unauthorized", "401", "invalid_api_key"),
+     "auth",
+     "我这边连不上语言模型：密钥无效或已过期。这个重试也没用，需要维护者更新配置。\n"
+     "不过检索功能是好的 —— 你仍然可以在右侧面板浏览和管理记忆。"),
+    (("insufficient", "balance", "quota", "402", "billing"),
+     "quota",
+     "语言模型的额度用完了，需要维护者充值后才能继续对话。\n"
+     "右侧的记忆浏览和管理不受影响。"),
+    (("rate limit", "429", "too many requests"),
+     "rate_limit",
+     "请求太频繁被限流了。等十几秒再发一次通常就好。"),
+    (("timeout", "timed out", "deadline"),
+     "timeout",
+     "这次模型响应超时了。再发一次通常就能成功。"),
+    (("connection", "unreachable", "getaddrinfo", "ssl", "network"),
+     "network",
+     "网络连不上模型服务。稍等片刻重试；如果一直失败，可能是服务端网络问题。"),
+)
+
+
+def classify_model_error(exc: Exception) -> tuple[str, str]:
+    """把底层异常翻译成「归类 + 给用户的话」。
+
+    归类进 trace 供评测统计；给用户的话必须包含**下一步该做什么**，
+    而且不能建议无效的动作（例如密钥失效时叫人重试）。
+    """
+    blob = f"{type(exc).__name__} {exc}".lower()
+    for keys, category, message in _ERROR_RULES:
+        if any(k in blob for k in keys):
+            return category, message
+    return type(exc).__name__, (
+        "抱歉，这轮处理出错了。可以换个说法再试一次；如果一直失败，就是后端有问题。"
+    )
+
 
 def _track_current_person(state: dict[str, Any], memories: list) -> None:
     """把"这一轮主要在聊谁"写进短期状态，供下一轮消解「她/他/这个人」。

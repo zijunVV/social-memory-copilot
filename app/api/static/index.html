@@ -6,77 +6,144 @@
 <title>Social Memory Copilot</title>
 <style>
 :root{--bg:#0f1216;--panel:#161b22;--line:#262c36;--fg:#e6edf3;--dim:#8b949e;
---acc:#4493f8;--ok:#3fb950;--warn:#d29922;--err:#f85149;--chip:#1f2630}
+--acc:#4493f8;--ok:#3fb950;--warn:#d29922;--err:#f85149;--chip:#1f2630;--soft:#12181f}
 *{box-sizing:border-box}
-body{margin:0;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
-background:var(--bg);color:var(--fg)}
-header{padding:12px 20px;border-bottom:1px solid var(--line);display:flex;gap:14px;align-items:center;flex-wrap:wrap}
-header h1{font-size:15px;margin:0;font-weight:600}
-header .meta{color:var(--dim);font-size:12px}
+body{margin:0;font:14px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+background:var(--bg);color:var(--fg);-webkit-font-smoothing:antialiased}
+header{padding:10px 18px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header h1{font-size:15px;margin:0;font-weight:600;letter-spacing:.2px}
+header .sub{color:var(--dim);font-size:11.5px}
 input,select,button,textarea{font:inherit;background:var(--chip);color:var(--fg);
-border:1px solid var(--line);border-radius:6px;padding:6px 10px}
-button{cursor:pointer}button:hover{border-color:var(--acc)}
-button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
-button.ok{background:var(--ok);border-color:var(--ok);color:#04260d}
-button.no{background:transparent;border-color:var(--err);color:var(--err)}
-main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:0;height:calc(100vh - 58px)}
-@media(max-width:900px){main{grid-template-columns:1fr;height:auto}}
+border:1px solid var(--line);border-radius:7px;padding:6px 10px;outline:none}
+input:focus{border-color:var(--acc)}
+button{cursor:pointer;transition:.12s}
+button:hover{border-color:var(--acc)}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:500}
+button.primary:hover{filter:brightness(1.1)}
+button.primary:disabled{opacity:.5;cursor:not-allowed;filter:none}
+button.ok{background:var(--ok);border-color:var(--ok);color:#04260d;font-weight:500}
+button.no{background:transparent;border-color:#5c1f22;color:var(--err)}
+button.ghost{background:transparent;border-color:var(--line);color:var(--dim);font-size:11.5px;padding:3px 8px}
+main{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(320px,1fr);height:calc(100vh - 53px)}
+@media(max-width:920px){main{grid-template-columns:1fr;height:auto}section.right{border-left:none;border-top:1px solid var(--line)}}
 section{overflow-y:auto;padding:16px 20px}
 section.right{border-left:1px solid var(--line);background:#11151b}
-.msg{margin-bottom:14px}
-.msg .who{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
-.bubble{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 13px;white-space:pre-wrap;word-break:break-word}
+
+/* ---- 欢迎卡 ---- */
+.welcome{border:1px solid #1d3a5c;background:linear-gradient(180deg,#141c26,#12171e);
+border-radius:11px;padding:15px 17px;margin-bottom:16px;position:relative}
+.welcome h2{margin:0 0 7px;font-size:15px}
+.welcome p{margin:0 0 9px;color:#c3ccd6;font-size:13px}
+.welcome ul{margin:0 0 4px;padding-left:18px;color:var(--dim);font-size:12.5px}
+.welcome li{margin-bottom:3px}
+.welcome .x{position:absolute;top:9px;right:10px;background:none;border:none;color:var(--dim);font-size:17px;padding:0 5px}
+.tagline{display:inline-block;font-size:11px;color:var(--warn);background:#241d0c;
+border:1px solid #4a3800;border-radius:5px;padding:2px 7px;margin-bottom:8px}
+
+/* ---- 对话 ---- */
+.msg{margin-bottom:15px;animation:fade .18s ease}
+@keyframes fade{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+.msg .who{font-size:10.5px;color:var(--dim);text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px}
+.bubble{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:11px 14px;
+white-space:pre-wrap;word-break:break-word}
 .msg.user .bubble{background:#1b2735;border-color:#2b3f57}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+.msg.sys .bubble{background:var(--soft);border-style:dashed;color:var(--dim);font-size:12.5px}
+
+/* ---- 思考中 ---- */
+.thinking{display:flex;align-items:center;gap:9px;color:var(--dim);font-size:13px}
+.dots span{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--acc);margin-right:3px;
+animation:bounce 1.3s infinite}
+.dots span:nth-child(2){animation-delay:.18s}.dots span:nth-child(3){animation-delay:.36s}
+@keyframes bounce{0%,60%,100%{opacity:.25;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
+.hint{color:#6e7781;font-size:11.5px;margin-top:5px}
+
+/* ---- chips ---- */
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
 .chip{font-size:11px;padding:2px 8px;border-radius:20px;border:1px solid var(--line);background:var(--chip);color:var(--dim)}
-.chip.on{color:var(--ok);border-color:#1c4227}.chip.off{color:var(--dim)}
+.chip.on{color:var(--ok);border-color:#1c4227}
 .chip.tool{color:var(--acc);border-color:#1d3a5c}
-.cite{border-left:2px solid var(--acc);padding:6px 10px;margin:6px 0;background:#12181f;border-radius:0 6px 6px 0;font-size:12.5px}
-.cite .id{color:var(--acc);font-family:ui-monospace,Menlo,monospace;font-size:11px}
-.cite .sc{color:var(--dim);font-size:11px;margin-top:3px}
-.pending{border:1px solid var(--warn);background:#241d0c;border-radius:8px;padding:12px;margin:10px 0}
-.pending h4{margin:0 0 6px;font-size:13px;color:var(--warn)}
-form.ask{display:flex;gap:8px;margin-top:10px;position:sticky;bottom:0;background:var(--bg);padding-top:10px}
+.chip.warn{color:var(--warn);border-color:#4a3800}
+
+/* ---- 引用 ---- */
+.cites{margin-top:10px;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.cites>summary{cursor:pointer;padding:7px 11px;background:var(--soft);font-size:12.5px;color:#c3ccd6;list-style:none}
+.cites>summary::-webkit-details-marker{display:none}
+.cites>summary:hover{background:#161d26}
+.cite{border-top:1px solid var(--line);padding:8px 11px;font-size:12.5px}
+.cite .id{color:var(--acc);font-family:ui-monospace,Menlo,monospace;font-size:10.5px}
+.cite .meta{color:var(--dim);font-size:11px;margin-top:3px}
+.cite details{margin-top:4px}
+.cite summary{cursor:pointer;color:#6e7781;font-size:10.5px}
+.cite pre{margin:4px 0 0}
+
+/* ---- 待确认 ---- */
+.pending{border:1px solid var(--warn);background:#241d0c;border-radius:10px;padding:13px;margin:11px 0}
+.pending h4{margin:0 0 8px;font-size:13.5px;color:var(--warn);display:flex;align-items:center;gap:6px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 11px;font-size:12.5px;margin-bottom:9px}
+.kv dt{color:var(--dim)}.kv dd{margin:0}
+.row{display:flex;gap:7px;flex-wrap:wrap}
+.note{color:var(--dim);font-size:11px;margin-top:7px}
+
+form.ask{display:flex;gap:8px;margin-top:12px;position:sticky;bottom:0;background:var(--bg);padding:10px 0 2px}
 form.ask input{flex:1}
-h3{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);margin:18px 0 8px;font-weight:600}
+
+h3{font-size:11.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:17px 0 8px;font-weight:600;
+display:flex;align-items:center;gap:7px}
 h3:first-child{margin-top:0}
-.item{border:1px solid var(--line);border-radius:7px;padding:8px 10px;margin-bottom:7px;background:var(--panel);font-size:12.5px}
-.item .sub{color:var(--dim);font-size:11px;margin-top:3px;display:flex;gap:8px;flex-wrap:wrap}
-.row{display:flex;gap:6px;margin-top:7px}
-.empty{color:var(--dim);font-size:12px;font-style:italic}
-.samples{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
-.samples button{font-size:11.5px;padding:4px 9px;color:var(--dim)}
-details{margin-top:6px}summary{cursor:pointer;color:var(--dim);font-size:11.5px}
-pre{background:#0b0e12;border:1px solid var(--line);border-radius:6px;padding:8px;overflow-x:auto;font-size:11px;margin:6px 0 0}
+h3 .n{background:var(--chip);border:1px solid var(--line);border-radius:9px;padding:0 6px;font-size:10.5px;letter-spacing:0}
+.item{border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin-bottom:7px;background:var(--panel);font-size:12.5px}
+.item .sub{color:var(--dim);font-size:11px;margin-top:4px;display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.empty{color:#6e7781;font-size:12px;padding:9px 11px;border:1px dashed var(--line);border-radius:8px;text-align:center}
+.samples{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:13px}
+.samples button{font-size:11.5px;padding:4px 9px;color:#c3ccd6;background:var(--soft)}
+pre{background:#0b0e12;border:1px solid var(--line);border-radius:6px;padding:8px;overflow-x:auto;font-size:10.5px;margin:5px 0 0;color:#a9b3bd}
 .badge{font-size:10px;padding:1px 6px;border-radius:4px;background:var(--chip);color:var(--dim);border:1px solid var(--line)}
-.badge.pending{background:#241d0c;color:var(--warn);border-color:var(--warn);padding:1px 6px;margin:0}
+.badge.pending{background:#241d0c;color:var(--warn);border-color:#4a3800}
 .badge.confirmed{background:#0d2818;color:var(--ok);border-color:#1c4227}
 .badge.rejected{background:#2b1113;color:var(--err);border-color:#5c1f22}
+.state{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-size:12.5px}
+.state .k{color:var(--dim);font-size:11px}
+.filters{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+.filters input,.filters select{font-size:11.5px;padding:4px 8px}
+.filters input{flex:1;min-width:110px}
 </style>
 </head>
 <body>
 <header>
   <h1>Social Memory Copilot</h1>
-  <label class="meta">用户 <input id="uid" value="demo-user-a" size="12"/></label>
-  <label class="meta">会话 <input id="sid" value="" size="16" placeholder="自动创建"/></label>
-  <button onclick="newSession()">新会话</button>
-  <button onclick="refreshAll()">刷新面板</button>
-  <span class="meta" id="status"></span>
+  <span class="sub">带长期记忆的社交助手</span>
+  <label class="sub">用户 <input id="uid" value="demo-user-a" size="11" title="切换用户可验证数据隔离"/></label>
+  <button class="ghost" onclick="newSession()">新对话</button>
+  <button class="ghost" onclick="refreshAll()">刷新</button>
+  <span class="sub" id="status"></span>
 </header>
 <main>
   <section class="left">
+    <div id="welcome"></div>
     <div class="samples" id="samples"></div>
     <div id="chat"></div>
     <form class="ask" onsubmit="send(event)">
-      <input id="msg" placeholder="说点什么…（例如：Lina 上周说团队在招聘 AI 工程师，我该怎么重新联系她？）" autocomplete="off"/>
-      <button class="primary" type="submit">发送</button>
+      <input id="msg" placeholder="说点什么…" autocomplete="off"/>
+      <button class="primary" type="submit" id="sendBtn">发送</button>
     </form>
   </section>
   <section class="right">
-    <h3>待确认动作</h3><div id="actions"></div>
-    <h3>提醒</h3><div id="reminders"></div>
-    <h3>待确认记忆</h3><div id="pendingmem"></div>
-    <h3>记忆库</h3><div id="memories"></div>
+    <h3>本次对话状态</h3><div id="sess"></div>
+    <h3>等你确认 <span class="n" id="nAct">0</span></h3><div id="actions"></div>
+    <h3>跟进提醒 <span class="n" id="nRem">0</span></h3><div id="reminders"></div>
+    <h3>待确认记忆 <span class="n" id="nPend">0</span></h3><div id="pendingmem"></div>
+    <h3>记忆库 <span class="n" id="nMem">0</span></h3>
+    <div class="filters">
+      <input id="q" placeholder="搜索记忆…" oninput="renderMem()"/>
+      <select id="fPerson" onchange="renderMem()"><option value="">全部联系人</option></select>
+      <select id="fType" onchange="renderMem()">
+        <option value="">全部类型</option><option value="person_profile">人物档案</option>
+        <option value="preference">偏好</option><option value="relationship">关系</option>
+        <option value="event">事件</option><option value="commitment">承诺</option>
+        <option value="interaction_summary">互动摘要</option>
+      </select>
+    </div>
+    <div id="memories"></div>
   </section>
 </main>
 <script>
@@ -84,149 +151,279 @@ const $ = id => document.getElementById(id);
 const uid = () => $('uid').value.trim();
 const H = () => ({'Content-Type':'application/json','X-User-Id':uid()});
 const esc = s => String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+let MEM = [], PERSONS = [], busy = false;
+
+const TYPE_CN = {person_profile:'人物档案',preference:'偏好',relationship:'关系',
+  event:'事件',commitment:'承诺',interaction_summary:'互动摘要'};
+const ACTION_CN = {create_reminder:'创建跟进提醒',confirm_memory:'保存记忆',
+  delete_memory:'删除记忆',update_person:'修改联系人资料',send_message:'发送消息'};
+
+/* ---------------- 欢迎卡：首次访问才显示 ---------------- */
+function renderWelcome(){
+  if(localStorage.getItem('smc_welcomed')) return;
+  $('welcome').innerHTML = `<div class="welcome">
+    <button class="x" onclick="dismissWelcome()" title="关闭">×</button>
+    <span class="tagline">演示环境 · 数据均为虚构</span>
+    <h2>你好，我帮你记住人和事</h2>
+    <p>告诉我你和某位联系人的关系、偏好或约定，之后不管隔多久、换不换对话，我都能想起来 —— 
+    并且帮你回忆、起草消息、建跟进提醒。</p>
+    <ul>
+      <li>右侧面板已经预置了 <b>8 位虚构联系人</b>的记忆，可以直接开问</li>
+      <li>凡是要<b>写入</b>的操作（建提醒、存记忆），我都会<b>先问你</b>再做</li>
+      <li>每条回答都会标出用了<b>哪几条记忆</b>，可以展开核对</li>
+    </ul>
+  </div>`;
+}
+function dismissWelcome(){ localStorage.setItem('smc_welcomed','1'); $('welcome').innerHTML=''; }
 
 const SAMPLES = [
- "你好",
- "Lina 是我以前在新加坡的同事，她喜欢直接沟通。请记住。",
- "Lina 上周说团队正在招聘 AI 工程师。我应该怎么重新联系她？",
- "提醒我下周跟进 Lina 的内推",
- "确认",
- "我之前答应过 Marcus 什么？",
- "陈磊最近在忙什么？",
- "有哪些待跟进的事？",
+ ["👋 打个招呼","你好"],
+ ["🔍 回忆某人","Lina 之前说过她们团队在招什么人？"],
+ ["🤝 我欠了谁","我之前答应过 Marcus 什么？"],
+ ["✍️ 起草消息","Lina 上周说团队在招 AI 工程师，我该怎么重新联系她？"],
+ ["⏰ 建个提醒","提醒我周五给王婷发简历"],
+ ["🧠 记住一件事","请记住 Priya 喜欢异步沟通"],
 ];
-$('samples').innerHTML = SAMPLES.map(s=>`<button onclick="quick(this)">${esc(s)}</button>`).join('');
-function quick(b){ $('msg').value = b.textContent; $('msg').focus(); }
+$('samples').innerHTML = SAMPLES.map(([l,v])=>
+  `<button onclick="quick(${JSON.stringify(v).replace(/"/g,'&quot;')})" title="${esc(v)}">${esc(l)}</button>`).join('');
+function quick(v){ $('msg').value = v; $('msg').focus(); }
 
+/* ---------------- 会话 ---------------- */
+let SID = null;
 async function ensureSession(){
-  if($('sid').value.trim()) return $('sid').value.trim();
+  if(SID) return SID;
   const r = await fetch('/sessions',{method:'POST',headers:H(),body:JSON.stringify({})});
-  const j = await r.json(); $('sid').value = j.session_id; return j.session_id;
+  SID = (await r.json()).session_id; return SID;
 }
-async function newSession(){ $('sid').value=''; $('chat').innerHTML=''; await ensureSession(); refreshAll(); }
+async function newSession(){ SID=null; $('chat').innerHTML=''; await ensureSession(); refreshAll(); }
 
-function add(who, html){
+function add(who, html, cls){
   const d = document.createElement('div');
-  d.className = 'msg ' + (who==='你'?'user':'bot');
+  d.className = 'msg ' + (cls || (who==='你'?'user':'bot'));
   d.innerHTML = `<div class="who">${esc(who)}</div><div class="bubble">${html}</div>`;
   $('chat').appendChild(d); d.scrollIntoView({behavior:'smooth',block:'end'});
+  return d;
+}
+
+/* 等待期间给真实反馈：计时 + 分阶段说明，超时给冷启动提示 */
+function thinkingBubble(){
+  const d = add('助手', `<div class="thinking"><span class="dots"><span></span><span></span><span></span></span>
+    <span id="thinkTxt">正在思考…</span><span id="thinkT" style="color:#6e7781"></span></div>
+    <div class="hint" id="thinkHint"></div>`, 'bot');
+  const t0 = Date.now();
+  const timer = setInterval(()=>{
+    const s = (Date.now()-t0)/1000;
+    const el=$('thinkT'); if(!el){clearInterval(timer);return;}
+    el.textContent = ` ${s.toFixed(1)}s`;
+    if(s>1.5) $('thinkTxt').textContent = '检索记忆中…';
+    if(s>4)   $('thinkTxt').textContent = '整理答案中…';
+    if(s>10)  $('thinkHint').textContent = '⏳ 首次访问需要唤醒服务器，通常 10–20 秒，之后就快了。';
+    if(s>35)  $('thinkHint').textContent = '⏳ 比平时久，可能是模型繁忙。再等等，或稍后重试。';
+  }, 100);
+  return {el:d, stop:()=>clearInterval(timer)};
+}
+
+/* 把技术错误翻译成人话 + 下一步 */
+function friendlyError(status, detail){
+  const m = {
+    401:['需要先设置用户身份','把左上角的「用户」填上再试，例如 demo-user-a。'],
+    403:['没有权限','这个操作不属于当前用户。'],
+    404:['没找到','对象可能已被处理或属于别的用户。刷新一下右侧面板。'],
+    409:['这一步已经做过了','该动作已被确认或拒绝，不能重复执行。'],
+    422:['输入不太对','消息不能为空，也不要太长。'],
+    500:['服务出了点问题','稍等片刻重试。如果一直失败，说明后端有 bug。'],
+    502:['服务暂时不可用','演示环境正在唤醒或重启，等几秒再试。'],
+    504:['等太久超时了','模型这次响应偏慢，重试一次通常就好。'],
+  }[status] || ['出错了', detail || '请重试。'];
+  return `<b>${esc(m[0])}</b><div class="hint">${esc(m[1])}</div>`;
 }
 
 async function send(e){
   e.preventDefault();
+  if(busy) return;
   const text = $('msg').value.trim(); if(!text) return;
+  dismissWelcome();
   $('msg').value=''; add('你', esc(text));
-  $('status').textContent = '思考中…';
+  busy = true; $('sendBtn').disabled = true; $('status').textContent = '';
+  const think = thinkingBubble();
   const sid = await ensureSession();
-  let j;
+  let j, r;
   try{
-    const r = await fetch(`/sessions/${sid}/messages`,{method:'POST',headers:H(),body:JSON.stringify({message:text})});
+    r = await fetch(`/sessions/${sid}/messages`,{method:'POST',headers:H(),body:JSON.stringify({message:text})});
     j = await r.json();
-    if(!r.ok){ add('系统', `<span style="color:var(--err)">${esc(j.detail||'请求失败')}</span>`); $('status').textContent=''; return; }
-  }catch(err){ add('系统', `<span style="color:var(--err)">${esc(err)}</span>`); $('status').textContent=''; return; }
-  $('status').textContent = '';
-
-  const rt = j.retrieval || {};
-  let html = esc(j.reply);
-  const ma = j.memory_access || {};
-  // 两条独立路径必须分开显示：gate 的预检索 vs Agent 主动调工具读记忆。
-  // 合成一个「是否检索」会出现「未触发检索」却引用了 20 条记忆的自相矛盾。
-  let chips = `<span class="chip ${rt.should_retrieve?'on':'off'}">${rt.should_retrieve?'✓ 预检索':'✗ 未预检索'}</span>`;
-  if(ma.total > 0){
-    const via = ma.via_tool && !ma.via_pipeline ? `工具·${esc((ma.source||'').replace('tool:',''))}`
-              : ma.via_tool ? `混合${ma.via_pipeline}+工具${ma.via_tool}` : '混合检索';
-    chips += `<span class="chip on">📚 读取记忆 ${ma.total} 条（${via}）</span>`;
-  } else {
-    chips += `<span class="chip off">📚 未读取记忆</span>`;
+  }catch(err){
+    think.stop(); think.el.remove();
+    add('系统', `<b>连不上服务</b><div class="hint">检查网络后重试；演示环境闲置后需要几十秒唤醒。</div>`, 'sys');
+    busy=false; $('sendBtn').disabled=false; return;
   }
-  chips += `<span class="chip">决策: ${esc(rt.decided_by||'-')}</span>`;
-  chips += `<span class="chip">模式: ${esc(j.mode)}</span>`;
-  const lat = (j.trace&&j.trace.latencies_ms)||{};
-  if(lat.total_ms) chips += `<span class="chip">${lat.total_ms} ms</span>`;
-  (j.trace&&j.trace.tool_calls||[]).forEach(t=>{
-    chips += `<span class="chip tool">🔧 ${esc(t.tool)} · ${esc(t.status)} · ${t.latency_ms}ms</span>`;});
-  html += `<div class="chips">${chips}</div>`;
-  if(rt.reason) html += `<details><summary>检索决策依据</summary><pre>${esc(rt.reason)}\nquery: ${esc(rt.rewritten_query||'')}\ntypes: ${esc(JSON.stringify(rt.memory_types||[]))}</pre></details>`;
+  think.stop(); think.el.remove();
+  if(!r.ok){
+    add('系统', friendlyError(r.status, j && j.detail), 'sys');
+    busy=false; $('sendBtn').disabled=false; return;
+  }
+  renderReply(j);
+  busy=false; $('sendBtn').disabled=false;
+  refreshAll();
+}
 
+function renderReply(j){
+  const rt = j.retrieval||{}, ma = j.memory_access||{}, lat=(j.trace&&j.trace.latencies_ms)||{};
+  let html = esc(j.reply);
+
+  /* chips：默认只给用户看得懂的，技术细节收进折叠 */
+  let chips = '';
+  if(ma.total>0){
+    chips += `<span class="chip on">📚 参考了 ${ma.total} 条记忆</span>`;
+  } else {
+    chips += `<span class="chip">💬 没有用到记忆</span>`;
+  }
+  (j.trace&&j.trace.tool_calls||[]).forEach(t=>{
+    const nm = {search_memory:'检索记忆',get_person_context:'查看联系人',draft_message:'起草消息',
+      create_reminder:'准备提醒',propose_memory:'登记记忆',confirm_memory:'保存记忆',
+      reject_memory:'拒绝记忆',list_reminders:'查看提醒'}[t.tool]||t.tool;
+    const bad = t.status==='error';
+    chips += `<span class="chip ${bad?'warn':'tool'}">${bad?'⚠️':'🔧'} ${esc(nm)}</span>`;
+  });
+  if(lat.total_ms) chips += `<span class="chip">⏱ ${(lat.total_ms/1000).toFixed(1)}s</span>`;
+  html += `<div class="chips">${chips}</div>`;
+
+  /* 引用：默认折叠，展开先看内容，技术分数再折一层 */
   if(j.citations && j.citations.length){
-    html += `<div style="margin-top:8px"><b style="font-size:12px">引用记忆 (${j.citations.length})</b>`;
+    html += `<details class="cites"><summary>📎 展开看用了哪 ${j.citations.length} 条记忆</summary>`;
     j.citations.forEach(c=>{
       const scored = c.lexical_rank!=null || c.vector_rank!=null;
-      const detail = scored
-        ? `BM25名次 ${c.lexical_rank??'—'} · 向量名次 ${c.vector_rank??'—'} · RRF ${(c.fusion_score??0).toFixed(5)} · rerank ${c.rerank_score??'—'} · 终分 ${(c.final_score??0).toFixed(3)}`
-        : `按联系人点查（未经排序，故无名次分数）`;
-      html += `<div class="cite"><span class="id">${esc(c.citation)}</span> ${esc(c.content)}
-        <div class="sc">${esc(c.person_name||'无归属')} · ${esc(c.memory_type)} · ${detail}</div></div>`;
+      html += `<div class="cite">${esc(c.content)}
+        <div class="meta"><span class="id">${esc(c.citation)}</span> · ${esc(c.person_name||'无归属')} · ${esc(TYPE_CN[c.memory_type]||c.memory_type)}</div>
+        <details><summary>检索细节</summary><pre>${scored
+          ? `BM25 名次 ${c.lexical_rank??'—'}｜向量名次 ${c.vector_rank??'—'}\nRRF ${(c.fusion_score??0).toFixed(5)}｜重排 ${c.rerank_score??'—'}｜终分 ${(c.final_score??0).toFixed(3)}`
+          : '按联系人直接点查，未经排序，故无名次分数'}</pre></details></div>`;
     });
-    html += `</div>`;
+    html += `</details>`;
+  }
+
+  /* 为什么查/没查：给好奇的人看 */
+  if(rt.reason){
+    html += `<details class="cites"><summary>🧭 我为什么${rt.should_retrieve?'去查了':'没去查'}记忆</summary>
+      <div class="cite">${esc(rt.reason)}${rt.rewritten_query?`<div class="meta">实际查询：${esc(rt.rewritten_query)}</div>`:''}</div></details>`;
+  }
+
+  /* 待确认：人话摘要，JSON 收起来 */
+  const p = j.pending_action;
+  if(p && p.action_id && p.status!=='executed'){
+    const pv = p.preview||{};
+    let rows = '';
+    if(pv.title) rows += `<dt>内容</dt><dd>${esc(pv.title)}</dd>`;
+    if(pv.due_at) rows += `<dt>时间</dt><dd>${esc(String(pv.due_at).slice(0,10))}</dd>`;
+    if(pv.person_name) rows += `<dt>关联</dt><dd>${esc(pv.person_name)}</dd>`;
+    if(pv.notes) rows += `<dt>备注</dt><dd>${esc(pv.notes)}</dd>`;
+    html += `<div class="pending"><h4>⏸ 需要你点头</h4>
+      <div>我准备${esc(ACTION_CN[p.action_type]||p.action_type)}，你确认了我才会做：</div>
+      <dl class="kv">${rows}</dl>
+      <div class="row"><button class="ok" onclick="act('${p.action_id}','confirm')">好，就这么做</button>
+      <button class="no" onclick="act('${p.action_id}','reject')">先不用</button></div>
+      <details style="margin-top:7px"><summary style="cursor:pointer;color:#8b949e;font-size:11px">原始参数</summary>
+      <pre>${esc(JSON.stringify(pv,null,1))}</pre></details>
+      <div class="note">在你点「好」之前，数据库里什么都不会变。</div></div>`;
   }
   if(j.events && j.events.length){
-    html += `<details><summary>ADK 事件流 (${j.events.length})</summary><pre>${esc(JSON.stringify(j.events,null,1))}</pre></details>`;
-  }
-  if(j.pending_action && j.pending_action.action_id && j.pending_action.status!=='executed'){
-    const p = j.pending_action;
-    html += `<div class="pending"><h4>⏸ 需要你确认</h4>
-      <div>${esc(p.hint || p.action_type)}</div>
-      <pre>${esc(JSON.stringify(p.preview||{},null,1))}</pre>
-      <div class="row"><button class="ok" onclick="act('${p.action_id}','confirm')">确认执行</button>
-      <button class="no" onclick="act('${p.action_id}','reject')">拒绝</button></div>
-      <div style="color:var(--dim);font-size:11px;margin-top:6px">未确认前不会产生任何写入。</div></div>`;
+    html += `<details class="cites"><summary>🔬 Agent 执行过程（技术细节）</summary>
+      <div class="cite"><pre>${esc(JSON.stringify(j.events,null,1))}</pre></div></details>`;
   }
   add('助手', html);
-  refreshAll();
+  if(j.state) renderState(j.state);
+}
+
+function renderState(st){
+  const rows = [
+    ['当前在聊', st.current_person_name],
+    ['当前目标', st.current_goal],
+    ['未决动作', st.pending_action_id ? '有一个等你确认' : null],
+  ].filter(r=>r[1]);
+  $('sess').innerHTML = rows.length
+    ? `<div class="state">${rows.map(r=>`<div><span class="k">${esc(r[0])}：</span>${esc(r[1])}</div>`).join('')}</div>`
+    : `<div class="empty">还没聊到具体的人。<br/>试试「Lina 之前说过什么？」</div>`;
 }
 
 async function act(id, what){
   const r = await fetch(`/actions/${id}/${what}`,{method:'POST',headers:H()});
   const j = await r.json();
-  add('系统', r.ok ? `动作 <code>${esc(id.slice(0,8))}</code> → <b>${esc(j.status)}</b>${j.result?`<pre>${esc(JSON.stringify(j.result,null,1))}</pre>`:''}`
-                  : `<span style="color:var(--err)">${esc(j.detail)}</span>`);
+  if(r.ok){
+    add('系统', what==='confirm'
+      ? `✅ 已${esc(ACTION_CN[j.action_type]||'执行')}${j.result&&j.result.title?`：${esc(j.result.title)}`:''}`
+      : `已取消，没有做任何改动。`, 'sys');
+  } else {
+    add('系统', friendlyError(r.status, j.detail), 'sys');
+  }
   refreshAll();
 }
-async function memAct(id, what){
-  await fetch(`/memories/${id}/${what}`,{method:'POST',headers:H()}); refreshAll();
-}
+async function memAct(id, what){ await fetch(`/memories/${id}/${what}`,{method:'POST',headers:H()}); refreshAll(); }
 async function memDel(id){
-  if(!confirm('删除这条记忆？')) return;
+  if(!confirm('删除这条记忆？删了就找不回来了。')) return;
   await fetch(`/memories/${id}`,{method:'DELETE',headers:H()}); refreshAll();
 }
 
+/* ---------------- 右侧面板 ---------------- */
 async function refreshAll(){
   const g = async u => { try{ const r = await fetch(u,{headers:H()}); return r.ok?await r.json():null; }catch{ return null; } };
-  const [acts, rems, mems] = await Promise.all([
-    g('/actions?status=proposed'), g('/reminders?status=open'), g('/memories?limit=200')]);
+  const [acts, rems, mems, ppl] = await Promise.all([
+    g('/actions?status=proposed'), g('/reminders?status=open'), g('/memories?limit=200'), g('/persons')]);
 
-  $('actions').innerHTML = (acts&&acts.count) ? acts.actions.map(a=>`
-    <div class="item"><b>${esc(a.action_type)}</b> <span class="badge pending">${esc(a.status)}</span>
-      <div class="sub">${esc(a.hint||'')}</div>
-      <pre>${esc(JSON.stringify(a.payload,null,1))}</pre>
-      <div class="row"><button class="ok" onclick="act('${a.id}','confirm')">确认</button>
-      <button class="no" onclick="act('${a.id}','reject')">拒绝</button></div></div>`).join('')
-    : '<div class="empty">没有待确认动作</div>';
+  $('nAct').textContent = acts?acts.count:0;
+  $('actions').innerHTML = (acts&&acts.count) ? acts.actions.map(a=>{
+    const pv=a.payload||{};
+    return `<div class="item"><b>${esc(ACTION_CN[a.action_type]||a.action_type)}</b>
+      <div class="sub">${esc(pv.title||a.hint||'')}${pv.due_at?` · ${esc(String(pv.due_at).slice(0,10))}`:''}</div>
+      <div class="row" style="margin-top:7px"><button class="ok" onclick="act('${a.id}','confirm')">确认</button>
+      <button class="no" onclick="act('${a.id}','reject')">取消</button></div></div>`;}).join('')
+    : '<div class="empty">没有等你确认的事</div>';
 
+  $('nRem').textContent = rems?rems.count:0;
   $('reminders').innerHTML = (rems&&rems.count) ? rems.reminders.map(r=>`
-    <div class="item">${esc(r.title)}<div class="sub"><span>${r.due_at?esc(r.due_at.slice(0,10)):'无到期'}</span>
-    <span class="badge">${esc(r.status)}</span></div></div>`).join('')
-    : '<div class="empty">没有提醒</div>';
+    <div class="item">${esc(r.title)}<div class="sub">
+      <span>${r.due_at?esc(r.due_at.slice(0,10)):'未设时间'}</span><span class="badge">${esc(r.status)}</span>
+    </div></div>`).join('') : '<div class="empty">还没有跟进提醒<br/><span style="font-size:11px">试试「提醒我周五给王婷发简历」</span></div>';
 
+  if(ppl){ PERSONS = ppl.persons||[];
+    const sel=$('fPerson'), cur=sel.value;
+    sel.innerHTML = '<option value="">全部联系人</option>' +
+      PERSONS.map(p=>`<option value="${esc(p.id)}">${esc(p.display_name)}</option>`).join('');
+    sel.value = cur;
+  }
   if(mems){
-    const pend = mems.memories.filter(m=>m.consent_status==='pending');
+    MEM = mems.memories||[];
+    const pend = MEM.filter(m=>m.consent_status==='pending');
+    $('nPend').textContent = pend.length;
     $('pendingmem').innerHTML = pend.length ? pend.map(m=>`
       <div class="item">${esc(m.content)}
-        <div class="sub"><span>${esc(m.memory_type)}</span><span>${esc(m.person_name||'无归属')}</span>
-        <span>置信 ${m.confidence}</span></div>
-        <div class="row"><button class="ok" onclick="memAct('${m.id}','confirm')">保存</button>
-        <button class="no" onclick="memAct('${m.id}','reject')">拒绝</button></div></div>`).join('')
-      : '<div class="empty">没有待确认记忆</div>';
-
-    const conf = mems.memories.filter(m=>m.consent_status!=='pending').slice(0,40);
-    $('memories').innerHTML = `<div class="empty" style="margin-bottom:8px">已确认 ${mems.total_confirmed} · 待确认 ${mems.total_pending}（下列显示前 ${conf.length} 条）</div>` +
-      conf.map(m=>`<div class="item">${esc(m.content)}
-        <div class="sub"><span>${esc(m.memory_type)}</span><span>${esc(m.person_name||'无归属')}</span>
-        <span class="badge ${esc(m.consent_status)}">${esc(m.consent_status)}</span>
-        <button onclick="memDel('${m.id}')" style="font-size:10px;padding:1px 6px">删除</button></div></div>`).join('');
+        <div class="sub"><span>${esc(TYPE_CN[m.memory_type]||m.memory_type)}</span>
+        <span>${esc(m.person_name||'无归属')}</span></div>
+        <div class="row" style="margin-top:7px"><button class="ok" onclick="memAct('${m.id}','confirm')">记住它</button>
+        <button class="no" onclick="memAct('${m.id}','reject')">不用记</button></div></div>`).join('')
+      : '<div class="empty">没有待确认的记忆</div>';
+    $('nMem').textContent = mems.total_confirmed ?? MEM.length;
+    renderMem();
   }
 }
+
+function renderMem(){
+  const q=$('q').value.trim().toLowerCase(), fp=$('fPerson').value, ft=$('fType').value;
+  let rows = MEM.filter(m=>m.consent_status!=='pending');
+  if(fp) rows = rows.filter(m=>m.person_id===fp);
+  if(ft) rows = rows.filter(m=>m.memory_type===ft);
+  if(q)  rows = rows.filter(m=>(m.content||'').toLowerCase().includes(q)
+                             ||(m.person_name||'').toLowerCase().includes(q));
+  const shown = rows.slice(0,40);
+  $('memories').innerHTML = shown.length ? shown.map(m=>`
+    <div class="item">${esc(m.content)}
+      <div class="sub"><span>${esc(TYPE_CN[m.memory_type]||m.memory_type)}</span>
+      <span>${esc(m.person_name||'无归属')}</span>
+      <button class="ghost" onclick="memDel('${m.id}')" style="margin-left:auto">删除</button></div></div>`).join('')
+      + (rows.length>shown.length?`<div class="empty">还有 ${rows.length-shown.length} 条，用搜索缩小范围</div>`:'')
+    : '<div class="empty">没有匹配的记忆</div>';
+}
+
+renderWelcome();
+renderState({});   // 首屏就给出空态指引，不要留一块空白
 ensureSession().then(refreshAll);
 </script>
 </body>
