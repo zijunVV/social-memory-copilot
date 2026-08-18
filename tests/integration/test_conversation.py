@@ -189,3 +189,87 @@ class TestMemoryAccessReporting:
     async def test_no_memory_access_reported_when_truly_none(self, db, user_a, seeded):
         r = await Orchestrator(db).handle_turn(user_a, "s-greet", "你好", state={})
         assert r.to_dict()["memory_access"]["total"] == 0
+
+
+class TestPronounResolutionAcrossToolPaths:
+    """代词消解必须跨"工具读记忆"这条路径也成立。
+
+    线上观察到的断链：上一轮问「我的记忆里关于 Lina 有什么」，gate 判 meta
+    不跑混合检索，Agent 自己调 get_person_context —— 于是 current_person_id
+    从未被写入；下一轮说「她之前答应过我什么」无从消解，
+    检索退化成把**所有人**的承诺捞一遍（实测引用横跨 7 个人物）。
+    """
+
+    @staticmethod
+    def _policy(last_user, has_tool, results):
+        from app.models.llm import call_turn, text_turn
+
+        if has_tool:
+            return text_turn("好的。")
+        if "记忆里关于" in last_user:
+            return call_turn("get_person_context", {"person_name": "Lina Tan"})
+        return call_turn("search_memory", {"query": last_user})  # 刻意不传 person_name
+
+    async def test_tool_read_sets_current_person(self, db, user_a, seeded):
+        from app.models.llm import PolicyLlm
+        from app.tools.deps import StateKeys
+
+        m = PolicyLlm(model="policy-p", policy=self._policy)
+        r = await Orchestrator(db).handle_turn(
+            user_a, "s-p1", "我的记忆里关于 Lina 有什么？", state={}, model_override=m)
+        assert r.state.get(StateKeys.CURRENT_PERSON_ID), "工具读到的记忆也必须更新当前联系人"
+        assert r.state.get(StateKeys.CURRENT_PERSON_NAME) == "Lina Tan"
+
+    async def test_pronoun_resolves_after_tool_only_turn(self, db, user_a, seeded):
+        from app.models.llm import PolicyLlm
+
+        m = PolicyLlm(model="policy-p", policy=self._policy)
+        orc = Orchestrator(db)
+        r1 = await orc.handle_turn(user_a, "s-p2", "我的记忆里关于 Lina 有什么？",
+                                   state={}, model_override=m)
+        r2 = await orc.handle_turn(user_a, "s-p2", "她之前答应过我什么？",
+                                   state=r1.state, model_override=m)
+        assert r2.decision.person_filter, "代词未被消解"
+        assert "代词消解" in r2.decision.reason
+
+    async def test_citations_stay_on_one_person(self, db, user_a, seeded):
+        """模型没传 person_name 时也不能把所有人的承诺混进引用。"""
+        from app.models.llm import PolicyLlm
+
+        m = PolicyLlm(model="policy-p", policy=self._policy)
+        orc = Orchestrator(db)
+        r1 = await orc.handle_turn(user_a, "s-p3", "我的记忆里关于 Lina 有什么？",
+                                   state={}, model_override=m)
+        r2 = await orc.handle_turn(user_a, "s-p3", "她之前答应过我什么？",
+                                   state=r1.state, model_override=m)
+        people = {c["person_name"] for c in r2.to_dict()["citations"] if c["person_name"]}
+        assert people <= {"Lina Tan"}, f"引用混入了其他人物: {people}"
+
+    async def test_explicit_person_overrides_default(self, db, user_a, seeded):
+        """显式指定联系人时，以模型给的为准，不被默认过滤覆盖。"""
+        from app.observability.metrics import TurnTrace
+        from app.tools.deps import ToolDeps
+        from app.tools.toolset import build_tools
+        from app.memory.repository import PersonRepository
+
+        lina = await PersonRepository(db).find_by_name(user_a, "Lina Tan")
+        deps = ToolDeps(session=db, user_id=user_a, session_id="s", trace=TurnTrace("t", "s", "u"))
+        deps.default_person_id = lina.id
+        deps.default_person_name = "Lina Tan"
+        tools = {f.__name__: f for f in build_tools(deps)}
+        res = await tools["search_memory"](query="承诺", person_name="Marcus Ng", top_k=10)
+        assert "applied_person_filter" not in res
+        assert all(m["person_name"] in (None, "Marcus Ng") for m in res["memories"])
+
+    async def test_default_filter_is_reported_transparently(self, db, user_a, seeded):
+        from app.observability.metrics import TurnTrace
+        from app.tools.deps import ToolDeps
+        from app.tools.toolset import build_tools
+        from app.memory.repository import PersonRepository
+
+        lina = await PersonRepository(db).find_by_name(user_a, "Lina Tan")
+        deps = ToolDeps(session=db, user_id=user_a, session_id="s", trace=TurnTrace("t", "s", "u"))
+        deps.default_person_id, deps.default_person_name = lina.id, "Lina Tan"
+        tools = {f.__name__: f for f in build_tools(deps)}
+        res = await tools["search_memory"](query="承诺", top_k=10)
+        assert res["applied_person_filter"] == "Lina Tan", "默认过滤必须如实上报，不能静默生效"

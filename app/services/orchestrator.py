@@ -176,14 +176,17 @@ class Orchestrator:
                     "query": decision.rewritten_query,
                     "memory_ids": trace.selected_memory_ids,
                 }
-                first = mem_ctx.memories[0]
-                if first.person_id:
-                    state[StateKeys.CURRENT_PERSON_ID] = first.person_id
-                    state[StateKeys.CURRENT_PERSON_NAME] = first.person_name
+                _track_current_person(state, mem_ctx.memories)
 
         # ---- 3. 推理 ----
         deps = ToolDeps(session=self.s, user_id=user_id, session_id=session_id, trace=trace)
         deps.last_memories = list(mem_ctx.memories)
+        deps.default_person_id = decision.person_filter or gate_ctx.current_person_id
+        deps.default_person_name = (
+            next((m.person_name for m in mem_ctx.memories
+                  if m.person_id == deps.default_person_id), None)
+            or gate_ctx.current_person_name
+        )
         tools = build_tools(deps)
         model = model_override if model_override is not None else build_llm()
 
@@ -252,6 +255,13 @@ class Orchestrator:
                 state=state, mode="adk_agent_error", events=events,
             )
         trace.latencies_ms["model_ms"] = round((time.perf_counter() - t0) * 1000, 2)
+
+        # Agent 通过工具读到的记忆同样要更新"当前联系人"。
+        # 不更新的话会有个很隐蔽的断链：上一轮问「关于 Lina 有什么」走 get_person_context
+        # （gate 判 meta 不跑混合检索），current_person_id 一直是空；
+        # 下一轮说「她之前答应过我什么」就无从消解，检索退化成把所有人的承诺捞一遍。
+        if deps.last_memories:
+            _track_current_person(state, deps.last_memories)
 
         pending = await self._latest_pending(deps.user_id, session_id, state)
         state[StateKeys.LAST_TOOL_CALLS] = [c["tool"] for c in trace.tool_calls]
@@ -337,6 +347,8 @@ class Orchestrator:
         else:
             lines.append("我需要更多信息才能帮上忙。你可以告诉我某位联系人的情况，或者问我他们的历史。")
 
+        if deps.last_memories:
+            _track_current_person(state, deps.last_memories)
         if not pending:
             pending = await self._latest_pending(deps.user_id, deps.session_id, state)
         state[StateKeys.LAST_TOOL_CALLS] = [c["tool"] for c in trace.tool_calls]
@@ -456,6 +468,33 @@ class Orchestrator:
 
 
 # ---------------------------------------------------------------- 小工具
+
+def _track_current_person(state: dict[str, Any], memories: list) -> None:
+    """把"这一轮主要在聊谁"写进短期状态，供下一轮消解「她/他/这个人」。
+
+    取**出现次数最多**的人物，而不是简单取第一条：混合检索的结果常常掺着
+    别人的干扰项，只看第一条会被单条噪声带偏。次数相同时取排名靠前的那个。
+    """
+    from collections import Counter
+
+    counts: Counter = Counter()
+    first_pos: dict[str, int] = {}
+    names: dict[str, str] = {}
+    for i, m in enumerate(memories):
+        pid = getattr(m, "person_id", None)
+        if not pid:
+            continue
+        counts[pid] += 1
+        first_pos.setdefault(pid, i)
+        if getattr(m, "person_name", None):
+            names[pid] = m.person_name
+    if not counts:
+        return
+    best = min(counts, key=lambda p: (-counts[p], first_pos[p]))
+    state[StateKeys.CURRENT_PERSON_ID] = best
+    if names.get(best):
+        state[StateKeys.CURRENT_PERSON_NAME] = names[best]
+
 
 def _summarize_event(ev) -> dict[str, Any]:
     out: dict[str, Any] = {"author": ev.author}

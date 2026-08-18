@@ -36,3 +36,8 @@ class ToolDeps:
     trace: TurnTrace
     #: 本轮已检索到的记忆（draft_message 复用，避免重复检索）
     last_memories: list[Any] = field(default_factory=list)
+    #: gate 解析出的当前人物（含代词消解结果）。
+    #: 模型调 search_memory 时若没显式给 person_name，就用它兜底 ——
+    #: 否则「她之前答应过我什么」会退化成把所有人的承诺捞一遍。
+    default_person_id: str | None = None
+    default_person_name: str | None = None
