@@ -103,7 +103,7 @@ curl -s $BASE/ready | python3 -m json.tool     # 应显示 database ok / pgvecto
 
 | 限制 | 影响 | 说明 |
 |---|---|---|
-| **休眠** | 15 分钟无请求后休眠，冷启动 **30–60 秒** | 面试演示前先自己点开一次预热 |
+| **休眠** | 15 分钟无请求后休眠，冷启动 **30–60 秒** | 演示前先访问一次完成预热 |
 | **内存 512 MB** | embedding 模型常驻约 500 MB | 已设 `WEB_CONCURRENCY=1`；再多 worker 会 OOM |
 | **跨区延迟** | Render 新加坡 ↔ Supabase us-west-2 | 每次数据库往返多约 150–200 ms |
 | **DeepSeek 延迟** | 端到端 p50 约 3.5–4.4 秒 | 这是模型本身的耗时，不是部署问题 |

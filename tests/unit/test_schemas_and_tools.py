@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import pytest
 from pydantic import ValidationError
 
 from app.memory.schemas import MemoryCreate, RetrievalDecision, RetrievedMemory, TimeRange
 from app.tools.toolset import (
     CreateReminderArgs, DraftMessageArgs, ListRemindersArgs, MemoryIdArgs,
-    ProposeMemoryArgs, SearchMemoryArgs, parse_due,
+    ProposeMemoryArgs, SearchMemoryArgs, parse_due, parse_weekday,
 )
 
 
@@ -113,6 +115,82 @@ class TestParseDue:
     @pytest.mark.parametrize("text", [None, "", "随便什么时候", "not a date"])
     def test_unparseable_returns_none_not_raises(self, text):
         assert parse_due(text) is None
+
+
+class TestParseWeekday:
+    """星期几解析。基准 2026-08-18 是**周二**。
+
+    这些断言把语义写死：三种前缀（下/本/裸写）各自指哪一天，
+    以后谁改了实现，测试会立刻指出行为变了。
+    """
+
+    NOW = datetime(2026, 8, 18, 12, 0, tzinfo=timezone.utc)
+
+    def test_baseline_is_tuesday(self):
+        assert self.NOW.weekday() == 1
+
+    @pytest.mark.parametrize("text,expected_day", [
+        ("下周一", 24), ("下周二", 25), ("下周三", 26), ("下周日", 30),
+        ("下星期一", 24), ("下礼拜二", 25),
+    ])
+    def test_next_week_lands_in_following_calendar_week(self, text, expected_day):
+        """下周X = 下一个自然周（周一为始）的那天。"""
+        assert parse_weekday(text, self.NOW).day == expected_day
+
+    @pytest.mark.parametrize("text,expected_day", [
+        ("周三", 19), ("周五", 21), ("星期日", 23),
+    ])
+    def test_bare_weekday_is_next_occurrence(self, text, expected_day):
+        assert parse_weekday(text, self.NOW).day == expected_day
+
+    def test_bare_weekday_never_means_today(self):
+        """今天周二，说「周二」指下周二，不是今天 —— 提醒排在今天早上 9 点没意义。"""
+        assert parse_weekday("周二", self.NOW).day == 25
+
+    @pytest.mark.parametrize("text,expected_day", [("本周五", 21), ("这周四", 20)])
+    def test_this_week_uses_current_week(self, text, expected_day):
+        assert parse_weekday(text, self.NOW).day == expected_day
+
+    def test_this_week_rolls_forward_when_already_past(self):
+        """今天周二，「本周一」已经过去，顺延到下周一。"""
+        assert parse_weekday("本周一", self.NOW).day == 24
+
+    @pytest.mark.parametrize("text,expected_day", [
+        ("next monday", 24), ("monday", 24), ("fri", 21),
+        ("this friday", 21), ("sun", 23),
+    ])
+    def test_english_forms(self, text, expected_day):
+        assert parse_weekday(text, self.NOW).day == expected_day
+
+    def test_defaults_to_nine_am(self):
+        d = parse_weekday("周五", self.NOW)
+        assert (d.hour, d.minute) == (9, 0)
+
+    @pytest.mark.parametrize("text", ["周八", "星期", "notaday", "", "下周"])
+    def test_unparseable_returns_none(self, text):
+        assert parse_weekday(text, self.NOW) is None
+
+    def test_result_is_always_in_the_future(self):
+        for t in ["下周一", "周一", "本周一", "周二", "星期日", "next monday"]:
+            assert parse_weekday(t, self.NOW) > self.NOW, t
+
+
+class TestParseDueWithWeekday:
+    NOW = datetime(2026, 8, 18, 12, 0, tzinfo=timezone.utc)
+
+    def test_weekday_flows_through_parse_due(self):
+        assert parse_due("下周一", self.NOW).day == 24
+
+    def test_bare_next_week_still_means_seven_days(self):
+        """「下周」是整周偏移，不能被「下周X」的解析器抢走。"""
+        assert parse_due("下周", self.NOW).day == 25
+
+    def test_iso_still_wins(self):
+        assert parse_due("2026-09-01T10:00:00Z", self.NOW).day == 1
+
+    def test_regression_the_case_that_failed_in_production(self):
+        """线上真实失败案例：模型传了「下周一」，旧实现返回 None 导致工具报错。"""
+        assert parse_due("下周一", self.NOW) is not None
 
 
 class TestToolSignatures:

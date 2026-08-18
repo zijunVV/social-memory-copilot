@@ -114,11 +114,24 @@ async def ready() -> ReadyResponse:
     scheme = raw.split("://", 1)[0] if "://" in raw else "(缺失)"
     checks["database_url_scheme"] = scheme
     checks["database_driver_ok"] = scheme.startswith("postgresql+")
+    # 只报**类别**而不是真实主机名：定位问题需要的信息是「用的 pooler 还是直连」，
+    # 不是具体连的哪台机器。报出完整主机名属于不必要的信息披露。
     host = ""
     if "@" in raw and "://" in raw:
-        host = raw.rsplit("@", 1)[-1].split("/", 1)[0]
-        host = host.split(":")[0]
-    checks["database_host"] = host or "(未解析)"
+        host = raw.rsplit("@", 1)[-1].split("/", 1)[0].split(":")[0]
+    if not host:
+        kind = "(未解析)"
+    elif "pooler.supabase.com" in host:
+        kind = "supabase_pooler"
+    elif "supabase.co" in host:
+        kind = "supabase_direct"  # 免费版仅 IPv6，serverless 连不上
+    elif host in ("localhost", "127.0.0.1"):
+        # 标签刻意不回显主机名本身：既避免信息披露，
+        # 也让「响应里不得出现任何主机名」这条测试能严格成立
+        kind = "local_or_unset"
+    else:
+        kind = "other"
+    checks["database_host_kind"] = kind
 
     checks["llm_provider"] = s.llm_provider
     checks["llm_available"] = s.has_llm

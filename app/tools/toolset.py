@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import functools
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
@@ -91,7 +92,9 @@ class DraftMessageArgs(BaseModel):
 
 class CreateReminderArgs(BaseModel):
     title: str = Field(min_length=1, max_length=300)
-    due_at: str | None = Field(default=None, description="ISO8601，或 'tomorrow' / '+3d'")
+    due_at: str | None = Field(
+        default=None,
+        description="ISO8601、相对词（明天/下周/下个月）、星期几（下周一/周三/next monday）或 '+3d'")
     person_name: str | None = Field(default=None, max_length=200)
     notes: str | None = Field(default=None, max_length=1000)
 
@@ -117,18 +120,92 @@ def _err(message: str, **extra: Any) -> dict[str, Any]:
     return {"status": "error", "message": message, **extra}
 
 
+#: 中文星期名 → 周内序号（周一=0）
+_CN_WEEKDAYS = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6}
+#: 英文星期名（含常见缩写）
+_EN_WEEKDAYS = {
+    "monday": 0, "mon": 0, "tuesday": 1, "tue": 1, "tues": 1, "wednesday": 2, "wed": 2,
+    "thursday": 3, "thu": 3, "thur": 3, "thurs": 3, "friday": 4, "fri": 4,
+    "saturday": 5, "sat": 5, "sunday": 6, "sun": 6,
+}
+_CN_WEEKDAY_RE = re.compile(r"^(下|本|这|这个)?(?:周|星期|礼拜)([一二三四五六日天])$")
+_EN_WEEKDAY_RE = re.compile(r"^(next\s+|this\s+)?([a-z]+)$")
+
+#: 到期提醒默认落在当天上午 9 点（UTC）
+_DEFAULT_DUE_HOUR = 9
+
+
+def _at_nine(dt: datetime) -> datetime:
+    return dt.replace(hour=_DEFAULT_DUE_HOUR, minute=0, second=0, microsecond=0)
+
+
+def parse_weekday(value: str, now: datetime) -> datetime | None:
+    """解析「下周一 / 周三 / 本周五 / next monday / fri」这类星期表达。
+
+    语义约定（写死并有测试覆盖，避免各处理解不一致）：
+
+    - `下周X` / `next X` —— **下一个自然周**（周一为一周之始）的那个星期几。
+      今天周三说「下周一」= 5 天后，不是 6 天后。
+    - `本周X` / `这周X` / `this X` —— 本自然周的那天；**若已经过去则顺延到下周**
+      （提醒排在过去没有意义）。
+    - 裸写 `周X` / `星期X` / `X` —— 下一个该星期几，**严格在今天之后**。
+      今天周一说「周一」指的是下周一，不是今天。
+
+    解析不了返回 None，交由调用方决定怎么向用户追问。
+    """
+    v = value.strip().lower()
+
+    prefix = target = None
+    m = _CN_WEEKDAY_RE.match(v)
+    if m:
+        prefix, target = m.group(1), _CN_WEEKDAYS[m.group(2)]
+    else:
+        m = _EN_WEEKDAY_RE.match(v)
+        if m and m.group(2) in _EN_WEEKDAYS:
+            raw = (m.group(1) or "").strip()
+            prefix = {"next": "下", "this": "本"}.get(raw)
+            target = _EN_WEEKDAYS[m.group(2)]
+    if target is None:
+        return None
+
+    today = now.weekday()  # 周一=0
+    if prefix == "下":
+        # 先回到本周一，再跳到下周一，最后加偏移
+        days = (7 - today) + target
+    elif prefix in ("本", "这", "这个"):
+        days = target - today
+        if days < 0:
+            days += 7  # 本周该日已过，顺延一周
+    else:
+        days = (target - today) % 7
+        if days == 0:
+            days = 7  # 裸写星期几时不指今天
+    return _at_nine(now + timedelta(days=days))
+
+
 def parse_due(value: str | None, now: datetime | None = None) -> datetime | None:
-    """宽松解析到期时间。解析不了返回 None，而不是抛异常。"""
+    """宽松解析到期时间。解析不了返回 None，而不是抛异常。
+
+    支持：相对词（今天/明天/后天/下周/下个月）、星期几（见 `parse_weekday`）、
+    `+3d` 偏移、ISO8601。
+    """
     if not value:
         return None
     now = now or datetime.now(timezone.utc)
     v = value.strip().lower()
     table = {
         "today": 0, "今天": 0, "tomorrow": 1, "明天": 1, "后天": 2,
-        "next week": 7, "下周": 7, "下个月": 30,
+        "next week": 7, "下周": 7, "下星期": 7, "下礼拜": 7,
+        "下个月": 30, "next month": 30,
     }
     if v in table:
-        return (now + timedelta(days=table[v])).replace(hour=9, minute=0, second=0, microsecond=0)
+        return _at_nine(now + timedelta(days=table[v]))
+
+    # 星期几要放在 table 之后：「下周」是整周偏移，「下周一」是具体某天
+    weekday = parse_weekday(v, now)
+    if weekday is not None:
+        return weekday
+
     if v.startswith("+") and v.endswith("d"):
         try:
             return now + timedelta(days=int(v[1:-1]))
@@ -437,7 +514,8 @@ def build_tools(deps: ToolDeps) -> list[Callable]:
 
         Args:
             title: 提醒内容。
-            due_at: 可选，ISO8601 时间，或 tomorrow / 下周 / +3d 这类相对表达。
+            due_at: 可选。支持 ISO8601、相对词（今天/明天/后天/下周/下个月）、
+                星期几（下周一/周三/本周五/next monday/fri）、以及 +3d 这类偏移。
             person_name: 可选，关联的联系人。
             notes: 可选，备注。
 

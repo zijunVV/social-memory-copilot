@@ -39,8 +39,30 @@ class TestOps:
         assert body["checks"]["pgvector"] == "ok"
         assert body["checks"]["migration"] != "not_migrated"
 
-    async def test_ready_never_leaks_connection_string(self, client):
-        assert "psycopg" not in (await client.get("/ready")).text
+    async def test_ready_never_leaks_credentials(self, client):
+        """/ready 会报配置诊断，但绝不能泄露凭据或主机名。
+
+        驱动名（postgresql+psycopg）是诊断必需且非敏感；
+        密码、用户名、完整主机名都不得出现。
+        """
+        from app.config import get_settings
+
+        body = (await client.get("/ready")).text
+        raw = get_settings().database_url
+        if "@" in raw and "://" in raw:
+            creds = raw.split("://", 1)[1].split("@", 1)[0]
+            user, _, password = creds.partition(":")
+            assert user not in body
+            if password:
+                assert password not in body
+            host = raw.rsplit("@", 1)[-1].split("/", 1)[0].split(":")[0]
+            assert host not in body
+        assert raw not in body
+
+    async def test_ready_reports_host_kind_not_hostname(self, client):
+        checks = (await client.get("/ready")).json()["checks"]
+        assert "database_host" not in checks
+        assert checks["database_host_kind"]
 
 
 class TestAuthGuard:
