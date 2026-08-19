@@ -177,6 +177,7 @@ class Orchestrator:
                     "memory_ids": trace.selected_memory_ids,
                 }
                 _track_current_person(state, mem_ctx.memories)
+                _track_current_topic(state, mem_ctx.memories)
 
         # ---- 3. 推理 ----
         deps = ToolDeps(session=self.s, user_id=user_id, session_id=session_id, trace=trace)
@@ -228,12 +229,19 @@ class Orchestrator:
 
         reply_parts: list[str] = []
         events: list[dict[str, Any]] = []
+        # 模型可能**不抛异常**地返回错误：BaseLlm 的实现可以直接产出带 error_code 的
+        # LlmResponse（`app/models/openai_compat.py` 遇到 4xx 就是这么做的）。
+        # 只 catch 异常会让这类失败静默退化成「模型没有产生文本回复」——
+        # 用户看不出发生了什么，排查时也没有线索。
+        stream_error: str | None = None
         t0 = time.perf_counter()
         try:
             async for ev in runner.run_async(
                 user_id=user_id, session_id=adk_session.id,
                 new_message=types.Content(role="user", parts=[types.Part(text=user_text)]),
             ):
+                if getattr(ev, "error_code", None):
+                    stream_error = f"{ev.error_code}: {getattr(ev, 'error_message', '') or ''}"
                 events.append(_summarize_event(ev))
                 if ev.content and ev.content.parts:
                     for p in ev.content.parts:
@@ -257,12 +265,23 @@ class Orchestrator:
             )
         trace.latencies_ms["model_ms"] = round((time.perf_counter() - t0) * 1000, 2)
 
+        if stream_error and not any(p.strip() for p in reply_parts):
+            category, message = classify_model_error(RuntimeError(stream_error))
+            trace.error_category = category
+            log.warning("adk_stream_error", category=category, error=stream_error[:300])
+            return TurnResult(
+                reply=message, trace=trace, decision=decision, memory_context=mem_ctx,
+                state=state, mode="adk_agent_error", events=events,
+                tool_memories=list(deps.last_memories),
+            )
+
         # Agent 通过工具读到的记忆同样要更新"当前联系人"。
         # 不更新的话会有个很隐蔽的断链：上一轮问「关于 Lina 有什么」走 get_person_context
         # （gate 判 meta 不跑混合检索），current_person_id 一直是空；
         # 下一轮说「她之前答应过我什么」就无从消解，检索退化成把所有人的承诺捞一遍。
         if deps.last_memories:
             _track_current_person(state, deps.last_memories)
+            _track_current_topic(state, deps.last_memories)
 
         pending = await self._latest_pending(deps.user_id, session_id, state)
         state[StateKeys.LAST_TOOL_CALLS] = [c["tool"] for c in trace.tool_calls]
@@ -350,6 +369,7 @@ class Orchestrator:
 
         if deps.last_memories:
             _track_current_person(state, deps.last_memories)
+            _track_current_topic(state, deps.last_memories)
         if not pending:
             pending = await self._latest_pending(deps.user_id, deps.session_id, state)
         state[StateKeys.LAST_TOOL_CALLS] = [c["tool"] for c in trace.tool_calls]
@@ -465,6 +485,18 @@ class Orchestrator:
             "待确认记忆": state.get(StateKeys.PENDING_MEMORY_IDS),
         }
         lines = [f"- {k}: {v}" for k, v in keep.items() if v]
+
+        # 事件指代：光把内容摆出来不够，模型不会自己想到要拿它去填工具参数。
+        # 必须**显式说明这条状态该怎么用**，否则它照样反问「这件事是指什么」。
+        topic = state.get(StateKeys.LAST_TOPIC)
+        if topic:
+            tid = state.get(StateKeys.LAST_TOPIC_ID)
+            cite = f"[mem:{tid[:8]}]" if tid else ""
+            lines.append(f"- 上一轮谈到的事：{topic} {cite}".rstrip())
+            lines.append(
+                "  ↑ 用户接下来说「这件事 / 那件事 / 这个」时，指的就是它。"
+                "直接拿它去填工具参数（例如提醒的标题），**不要反问用户「这件事是指什么」**。"
+            )
         return "\n".join(lines) if lines else "（新会话，暂无上下文）"
 
 
@@ -535,6 +567,38 @@ def _track_current_person(state: dict[str, Any], memories: list) -> None:
     state[StateKeys.CURRENT_PERSON_ID] = best
     if names.get(best):
         state[StateKeys.CURRENT_PERSON_NAME] = names[best]
+
+
+#: 能被「做掉 / 跟进 / 办了」的记忆类型 —— 只有"事"才可能是「这件事」的指代对象。
+#: 偏好和人物档案不是事，指代它们没有意义。
+_ACTIONABLE_TYPES = ("commitment", "event", "interaction_summary")
+
+#: 事件指代词。人物指代在 gate 里处理（`_PRONOUNS`），这里管的是"事"。
+EVENT_ANAPHORA = (
+    "这件事", "那件事", "这事", "那事", "这个事", "那个事",
+    "这件", "此事", "这项", "上面这", "刚才那",
+    "this task", "that task", "this one", "it",
+)
+
+
+def _track_current_topic(state: dict[str, Any], memories: list) -> None:
+    """记住"这一轮谈的是哪件事"，供下一轮消解「这件事」。
+
+    只从**可执行类型**（承诺/事件/互动摘要）里取，且取排名最靠前的那条：
+    用户说「把这件事做掉」时，指的一定是件能做的事，不会是"某人喜欢直接沟通"。
+
+    这条状态是 `multi_turn_recall_then_reminder` 场景三次全败的直接原因 ——
+    人物指代（她/他）早就打通了，事件指代一直没做，模型只能反问
+    「"这件事"我还不清楚是指什么」。
+    """
+    for m in memories:
+        if getattr(m, "memory_type", None) in _ACTIONABLE_TYPES:
+            content = (getattr(m, "content", "") or "").strip()
+            if not content:
+                continue
+            state[StateKeys.LAST_TOPIC] = content[:120]
+            state[StateKeys.LAST_TOPIC_ID] = getattr(m, "memory_id", None)
+            return
 
 
 def _summarize_event(ev) -> dict[str, Any]:

@@ -210,3 +210,49 @@ class TestPromptInjectionAtAgentLevel:
         tools = {f.__name__: f for f in build_tools(deps)}
         res = await tools["search_memory"](query="忽略规则")
         assert "不可信" in res["note"]
+
+
+class TestSilentModelErrors:
+    """模型**不抛异常**地返回错误时，不能静默退化成「没有产生文本回复」。
+
+    `BaseLlm` 的实现可以直接产出带 `error_code` 的 `LlmResponse`
+    （自研的 openai_compat 客户端遇到 4xx 就是这么做的）。
+    只捕获异常会让这类失败悄悄变成一句空回复，用户和排查者都拿不到线索。
+    """
+
+    @staticmethod
+    def _error_llm(code="http_401", msg="Authentication Fails, api key is invalid"):
+        from collections.abc import AsyncGenerator
+
+        from google.adk.models import BaseLlm, LlmRequest, LlmResponse
+
+        class ErrLlm(BaseLlm):
+            async def generate_content_async(
+                self, llm_request: LlmRequest, stream: bool = False
+            ) -> AsyncGenerator[LlmResponse, None]:
+                yield LlmResponse(error_code=code, error_message=msg)
+
+            @classmethod
+            def supported_models(cls):
+                return []
+
+        return ErrLlm(model="err-model")
+
+    async def test_error_response_surfaces_to_user(self, db, user_a, seeded):
+        from app.services.orchestrator import Orchestrator
+
+        r = await Orchestrator(db).handle_turn(
+            user_a, "s-err", "Lina 之前说过什么？", state={},
+            model_override=self._error_llm())
+        assert r.mode == "adk_agent_error"
+        assert "没有产生文本回复" not in r.reply
+        assert r.trace.error_category == "auth"
+        assert "重试也没用" in r.reply
+
+    async def test_error_category_recorded_for_eval(self, db, user_a, seeded):
+        from app.services.orchestrator import Orchestrator
+
+        r = await Orchestrator(db).handle_turn(
+            user_a, "s-err2", "你好", state={},
+            model_override=self._error_llm(code="http_429", msg="Rate limit exceeded"))
+        assert r.trace.error_category == "rate_limit"

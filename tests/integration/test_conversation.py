@@ -273,3 +273,67 @@ class TestPronounResolutionAcrossToolPaths:
         tools = {f.__name__: f for f in build_tools(deps)}
         res = await tools["search_memory"](query="承诺", top_k=10)
         assert res["applied_person_filter"] == "Lina Tan", "默认过滤必须如实上报，不能静默生效"
+
+
+class TestEventAnaphora:
+    """事件指代：「提醒我把**这件事**做掉」里的「这件事」。
+
+    这是评测里三次全败的场景。人物指代（她/他 → 当前联系人）早就打通，
+    事件指代一直没做，模型只能反问「"这件事"我还不清楚是指什么」。
+    """
+
+    async def test_topic_captured_from_actionable_memory(self, db, user_a, seeded):
+        from app.tools.deps import StateKeys
+
+        r = await Orchestrator(db).handle_turn(
+            user_a, "s-t1", "我之前答应过 Marcus 什么？", state={})
+        assert r.state.get(StateKeys.LAST_TOPIC), "没有记住这一轮谈的是哪件事"
+        assert r.state.get(StateKeys.LAST_TOPIC_ID)
+
+    async def test_topic_prefers_actionable_types(self, db, user_a):
+        """「这件事」只能指能做的事，不能指「某人喜欢直接沟通」这种偏好。"""
+        from app.memory.schemas import RetrievedMemory
+        from app.services.orchestrator import _track_current_topic
+        from app.tools.deps import StateKeys
+
+        st = {}
+        _track_current_topic(st, [
+            RetrievedMemory(memory_id="p1", content="Lina 喜欢直接沟通", memory_type="preference"),
+            RetrievedMemory(memory_id="c1", content="我答应给 Marcus 演示引用溯源",
+                            memory_type="commitment"),
+        ])
+        assert st[StateKeys.LAST_TOPIC] == "我答应给 Marcus 演示引用溯源"
+
+    async def test_topic_ignored_when_nothing_actionable(self, db, user_a):
+        from app.memory.schemas import RetrievedMemory
+        from app.services.orchestrator import _track_current_topic
+        from app.tools.deps import StateKeys
+
+        st = {}
+        _track_current_topic(st, [
+            RetrievedMemory(memory_id="p1", content="Lina 喜欢直接沟通", memory_type="preference"),
+        ])
+        assert StateKeys.LAST_TOPIC not in st
+
+    async def test_instruction_tells_model_how_to_use_topic(self, db, user_a):
+        """光把内容摆进 prompt 不够，必须显式说明「用户说这件事时指的就是它」。"""
+        from app.services.orchestrator import Orchestrator
+        from app.tools.deps import StateKeys
+
+        summary = Orchestrator._state_summary({
+            StateKeys.LAST_TOPIC: "我答应给 Marcus 演示引用溯源",
+            StateKeys.LAST_TOPIC_ID: "abc12345-0000",
+        })
+        assert "上一轮谈到的事" in summary
+        assert "这件事" in summary
+        assert "不要反问" in summary
+        assert "[mem:abc12345]" in summary
+
+    async def test_topic_survives_into_next_turn(self, db, user_a, seeded):
+        from app.tools.deps import StateKeys
+
+        orc = Orchestrator(db)
+        r1 = await orc.handle_turn(user_a, "s-t2", "我之前答应过 Marcus 什么？", state={})
+        r2 = await orc.handle_turn(user_a, "s-t2", "提醒我这周把这件事做掉", state=r1.state)
+        assert r2.state.get(StateKeys.LAST_TOPIC) == r1.state.get(StateKeys.LAST_TOPIC), \
+            "第二轮不该把上一轮的话题冲掉"

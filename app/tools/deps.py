@@ -25,6 +25,10 @@ class StateKeys:
     PENDING_MEMORY_IDS = "pending_memory_ids"
     LAST_TOOL_CALLS = "last_tool_calls"
     LAST_RETRIEVAL = "last_retrieval"
+    #: 上一轮谈到的「那件事」（承诺/事件的原文摘要 + memory_id）。
+    #: 用于消解事件指代：「提醒我把**这件事**做掉」里的「这件事」。
+    LAST_TOPIC = "last_topic"
+    LAST_TOPIC_ID = "last_topic_id"
     OPEN_REMINDER_COUNT = "open_reminder_count"
 
 
