@@ -97,3 +97,24 @@ class TestSystemPrompt:
         from app.agents.prompts import SYSTEM_INSTRUCTION
 
         assert "确认" in SYSTEM_INSTRUCTION
+
+
+class TestPromptRequiresToolCallForProposals:
+    """提示词必须说清「提议＝调用工具」，否则模型会只在嘴上提议。
+
+    线上实测：用户说「提醒我把这件事做掉」，模型回复「我提议创建这样一条提醒，
+    你确认吗」但**没有调用 create_reminder** —— 系统里没有登记任何动作，
+    用户说「确认」时无从确认，白白多一个来回。
+    """
+
+    def test_prompt_says_proposal_requires_tool_call(self):
+        from app.agents.prompts import SYSTEM_INSTRUCTION
+
+        assert "必须通过调用工具来完成" in SYSTEM_INSTRUCTION
+        assert "不能只在嘴上说" in SYSTEM_INSTRUCTION
+
+    def test_prompt_reassures_tool_is_safe_to_call(self):
+        """要打消模型「调用工具会不会真的写入」的顾虑，否则它会倾向于不调。"""
+        from app.agents.prompts import SYSTEM_INSTRUCTION
+
+        assert "不会真的写入" in SYSTEM_INSTRUCTION
